@@ -38,7 +38,8 @@ import {
   createNewDesignation,
   saveMoMDetailsOfCustomer,
   importLeadsExcel,
-  deleteLeadById
+  deleteLeadById,
+  deleteMoMById
 } from '../../api/apiFunctions/Login/Login_api_function';
 import RunningNumber from '../common/RunningNumber';
 
@@ -277,6 +278,8 @@ export default function PipelineTab() {
   // Custom Alert/Confirm & Toast state
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [momDeleteTarget, setMomDeleteTarget] = useState(null);
+  const [isDeletingMom, setIsDeletingMom] = useState(false);
   const [toastNotification, setToastNotification] = useState(null);
 
   const showToast = (type, message) => {
@@ -317,6 +320,30 @@ export default function PipelineTab() {
       showToast('error', err?.response?.data?.message || err?.message || 'Failed to delete lead. Please try again.');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleDeleteMom = (lead) => {
+    if (!lead?.momId) {
+      showToast('error', 'Unable to identify MOM ID to delete.');
+      return;
+    }
+    setMomDeleteTarget(lead);
+  };
+
+  const confirmDeleteMom = async () => {
+    if (!momDeleteTarget?.momId) return;
+    setIsDeletingMom(true);
+    try {
+      const response = await deleteMoMById(momDeleteTarget.momId);
+      showToast('success', response?.message || `MOM details for "${momDeleteTarget.company || 'this account'}" deleted successfully.`);
+      setMomDeleteTarget(null);
+      fetchPipelineData();
+    } catch (err) {
+      console.error('Delete MOM Error:', err);
+      showToast('error', err?.response?.data?.message || err?.message || 'Failed to delete MOM details. Please try again.');
+    } finally {
+      setIsDeletingMom(false);
     }
   };
 
@@ -613,7 +640,7 @@ export default function PipelineTab() {
         customerId: getCustomerRecordId(customer) || getMomCustomerId(mom) || getLeadCustomerId(lead) || '',
         leadId: lead?.id || lead?.leadId || lead?.lead_id || '',
         leadData: lead,
-        momId: mom?.id || '',
+        momId: mom?.id || mom?.momId || mom?.mom_id || '',
         momData: mom,
         company: companyName,
         contactName: contactName,
@@ -1609,13 +1636,24 @@ export default function PipelineTab() {
                             Edit MOM Detail
                           </button>
                         )}
-                        <button
-                          onClick={() => handleDeleteLead(lead)}
-                          className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/20 rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
-                          title="Delete Lead"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {lead.leadId && (
+                          <button
+                            onClick={() => handleDeleteLead(lead)}
+                            className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/20 rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                            title="Delete Lead"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {lead.momId && (
+                          <button
+                            onClick={() => handleDeleteMom(lead)}
+                            className="p-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border border-amber-500/20 rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                            title="Delete MOM Details"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1734,13 +1772,24 @@ export default function PipelineTab() {
 
                       {/* Expand Actions list */}
                       <div className="flex gap-2 justify-end items-center mt-2 pt-2 border-t border-white/5 w-full">
-                        <button
-                          onClick={() => handleDeleteLead(lead)}
-                          className="px-3 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-xs font-bold transition flex items-center gap-1 shadow"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Delete Lead
-                        </button>
+                        {lead.leadId && (
+                          <button
+                            onClick={() => handleDeleteLead(lead)}
+                            className="px-3 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-xs font-bold transition flex items-center gap-1 shadow"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete Lead
+                          </button>
+                        )}
+                        {lead.momId && (
+                          <button
+                            onClick={() => handleDeleteMom(lead)}
+                            className="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 rounded-lg text-xs font-bold transition flex items-center gap-1 shadow"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete MOM
+                          </button>
+                        )}
                         {lead.leadId ? (
                           <>
                             <button
@@ -2874,6 +2923,53 @@ export default function PipelineTab() {
                     Delete Lead
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {momDeleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fade">
+          <div className="bg-[#0b1329] border border-white/10 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4 text-slate-100">
+            <div className="flex items-center justify-between border-b border-white/5 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-slate-900 border border-white/10 rounded-xl text-amber-300">
+                  <Trash2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Delete MOM Details</h3>
+                  <p className="text-[11px] text-slate-400">MOM ID: {momDeleteTarget.momId}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setMomDeleteTarget(null)}
+                disabled={isDeletingMom}
+                className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Delete MOM details for <span className="font-semibold text-white">{momDeleteTarget.company || 'this account'}</span>? The lead record will remain.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/5">
+              <button
+                type="button"
+                onClick={() => setMomDeleteTarget(null)}
+                disabled={isDeletingMom}
+                className="px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-900 border border-slate-800 rounded-xl transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteMom}
+                disabled={isDeletingMom}
+                className="px-4 py-2 text-xs font-medium text-white bg-amber-600/90 hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition flex items-center gap-1.5 shadow"
+              >
+                {isDeletingMom ? <Loader className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                {isDeletingMom ? 'Deleting...' : 'Delete MOM'}
               </button>
             </div>
           </div>

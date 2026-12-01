@@ -180,6 +180,15 @@ export const deleteLeadById = async (id) => {
   }
 };
 
+export const deleteMoMById = async (id) => {
+  try {
+    return await apiMethods.delete(`/customerMaster/deleteMoMById/${id}`);
+  } catch (error) {
+    console.error('Delete MOM By ID API Error:', error);
+    throw error;
+  }
+};
+
 export const saveOrUpdateTaskLog = async (payload) => {
   try {
     const res = await apiMethods.post('/TaskLog/saveOrUpdateTaskLog', payload);
