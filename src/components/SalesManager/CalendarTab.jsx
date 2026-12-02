@@ -2407,8 +2407,8 @@ export default function CalendarTab() {
                   onChange={(e) => setCallForm({ ...callForm, relatedTo: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500 text-slate-300"
                 >
-                  {['SELECT_MODULE', 'ACCOUNTS', 'CAMPAIGNS', 'CASES', 'DEALS', 'INVOICES', 'LEADS', 'PRODUCTS', 'PURCHASE_ORDERS', 'QUOTES', 'SALES_ORDERS', 'VENDORS', 'REQUEST_FOR_MEETING', 'INTRODUCTORY_CALL', 'FOLLOW_UP'].map((cat) => (
-                    <option key={cat} value={cat}>{cat.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>
+                  {['SELECT_MODULE', 'ACCOUNTS', 'CAMPAIGNS', 'CASES', 'INVOICES', 'LEADS_AND_DEALS', 'PRODUCTS', 'PURCHASE_ORDERS', 'QUOTES', 'VENDORS', 'REQUEST_FOR_MEETING', 'INTRODUCTORY_CALL', 'FOLLOW_UP'].map((cat) => (
+                    <option key={cat} value={cat}>{cat === 'LEADS_AND_DEALS' ? 'Leads & Deals' : cat.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>
                   ))}
                 </select>
               </div>
@@ -2442,7 +2442,7 @@ export default function CalendarTab() {
                   onChange={(e) => setCallForm({ ...callForm, callResult: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500 text-slate-300"
                 >
-                  {['NONE', 'INTERESTED', 'NOT_INTERESTED', 'NO_RESPONSE_BUSY', 'REQUESTED_MORE_INFO', 'REQUESTED_CALL_BACK', 'INVALID_NUMBER', 'MEETING_SCHEDULED'].map((res) => (
+                  {['NONE', 'INTERESTED', 'NOT_INTERESTED', 'NO_RESPONSE_BUSY', 'REQUESTED_MORE_INFO', 'REQUESTED_A_MAIL', 'REQUESTED_CALL_BACK', 'INVALID_NUMBER', 'MEETING_SCHEDULED'].map((res) => (
                     <option key={res} value={res}>{res.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>
                   ))}
                 </select>
