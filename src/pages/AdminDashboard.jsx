@@ -1,8 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Users,
-  Map,
   BarChart3,
   LogOut,
   Search,
@@ -15,18 +13,27 @@ import {
   User,
   FileText,
   Headphones,
+  Download,
   RefreshCw,
-  Trash2
+  Trash2,
+  Users,
 } from 'lucide-react';
 import bizdriveLogo from '../assets/BIZDRIVE-LOGO.png';
+import AdminComponentDownload from '../components/AdminComponentDownload';
 import DailyAttendance from './Admin/DailyAttendance';
 import SalespersonActivity from './Admin/SalespersonActivity';
 import ChiefAdminLeadsDashboard from './Admin/ChiefAdminLeadsDashboard';
 import DssrTab from './Admin/DssrTab';
 import InsideSalesDashboard from './Admin/InsideSalesDashboard';
+import UserActivityReportDialog from './Admin/UserActivityReportDialog';
 import { deleteUserById, getAllUsers } from '../api/apiFunctions/Login/Login_api_function';
 
-const getUserRole = (user) => {
+const USER_ROLE_LABELS = {
+  salesmanager: 'Sales Manager',
+  insidesales: 'Inside Sales',
+};
+
+const getSupportedRoles = (user) => {
   const roleValue = user.role
     ?? user.roleName
     ?? user.role_name
@@ -40,25 +47,33 @@ const getUserRole = (user) => {
     ?? user.organizationDetails?.role
     ?? user.organizationDetails?.roleName;
 
-  if (Array.isArray(roleValue)) {
-    return roleValue.map((role) => typeof role === 'object'
+  const roles = Array.isArray(roleValue) ? roleValue : [roleValue];
+  const roleKeys = roles.map((role) => {
+    const name = role && typeof role === 'object'
       ? role.name ?? role.roleName ?? role.label ?? role.value
-      : role).filter(Boolean).join(', ') || '—';
-  }
-  if (roleValue && typeof roleValue === 'object') {
-    return roleValue.name ?? roleValue.roleName ?? roleValue.label ?? roleValue.value ?? '—';
-  }
-  return String(roleValue ?? '').trim() || '—';
+      : role;
+    return String(name ?? '').toLowerCase().replace(/[\s_-]+/g, '');
+  });
+  return [...new Set(roleKeys.filter(role => Object.hasOwn(USER_ROLE_LABELS, role)))];
 };
+
+const navigationItems = [
+  { id: 'overview', label: 'Overview', icon: BarChart3 },
+  { id: 'dssr', label: 'DSSR Activity', icon: FileText },
+  { id: 'inside-sales', label: 'Inside Sales', icon: Headphones },
+  { id: 'attendance', label: 'Daily Attendance', icon: Clock },
+  { id: 'sales-calendar', label: 'Activity', icon: CalendarDays },
+  { id: 'approvals', label: 'Users', icon: Users },
+];
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState(() => {
-    return localStorage.getItem('adminActiveTab') || 'overview';
-  });
+  const contentRef = useRef(null);
+  const [selectedTab, setSelectedTab] = useState(() => localStorage.getItem('adminActiveTab'));
+  const activeTab = navigationItems.some(item => item.id === selectedTab) ? selectedTab : 'overview';
 
   const handleTabChange = (tab) => {
-    setActiveTab(tab);
+    setSelectedTab(tab);
     localStorage.setItem('adminActiveTab', tab);
   };
 
@@ -76,6 +91,7 @@ export default function AdminDashboard() {
   const [usersError, setUsersError] = useState('');
   const [usersRefreshKey, setUsersRefreshKey] = useState(0);
   const [selectedRole, setSelectedRole] = useState('all');
+  const [reportUser, setReportUser] = useState(null);
 
   // Live clock
   useEffect(() => {
@@ -126,7 +142,11 @@ export default function AdminDashboard() {
               : Array.isArray(response?.data?.users)
                 ? response.data.users
                 : [];
-        if (isMounted) setUsers(list);
+        if (isMounted) {
+          setUsers(list
+            .map(user => ({ ...user, roleKeys: getSupportedRoles(user) }))
+            .filter(user => user.roleKeys.length > 0));
+        }
       })
       .catch((error) => {
         console.error('Error loading users:', error);
@@ -169,7 +189,10 @@ export default function AdminDashboard() {
     }
   };
 
+  const userSearch = searchQuery.trim().toLowerCase();
   const filteredUsers = users.filter((user) => {
+    if (selectedRole !== 'all' && !user.roleKeys.includes(selectedRole)) return false;
+
     const searchableText = [
       user.firstName,
       user.firstname,
@@ -182,27 +205,14 @@ export default function AdminDashboard() {
       user.email,
       user.emailAddress,
       user.email_address,
-      getUserRole(user),
+      ...user.roleKeys,
+      ...user.roleKeys.map(role => USER_ROLE_LABELS[role]),
       user.id,
       user.userId,
       user.user_id,
     ].filter(Boolean).join(' ').toLowerCase();
-    const matchesSearch = searchableText.includes(searchQuery.trim().toLowerCase());
-    const matchesRole = selectedRole === 'all' || getUserRole(user) === selectedRole;
-    return matchesSearch && matchesRole;
+    return searchableText.includes(userSearch);
   });
-  const availableRoles = [...new Set(users.map(getUserRole).filter((role) => role !== '—'))]
-    .sort((left, right) => left.localeCompare(right));
-
-  const navigationItems = [
-    { id: 'overview', label: 'Overview', icon: BarChart3 },
-    { id: 'dssr', label: 'DSSR Activity', icon: FileText },
-    { id: 'inside-sales', label: 'Inside Sales', icon: Headphones },
-    { id: 'attendance', label: 'Daily Attendance', icon: Clock },
-    { id: 'tracking', label: 'Live Map Tracking', icon: Map },
-    { id: 'sales-calendar', label: 'Calendars', icon: CalendarDays },
-    { id: 'approvals', label: 'Users', icon: Users },
-  ];
 
   const getTabTitle = (tab) => {
     switch (tab) {
@@ -214,10 +224,8 @@ export default function AdminDashboard() {
         return 'Inside Sales';
       case 'attendance':
         return 'Daily Attendance';
-      case 'tracking':
-        return 'Live Field Map Tracking';
       case 'sales-calendar':
-        return 'Calendars & Sales Activity';
+        return 'Activity';
       case 'approvals':
         return 'Users';
       default:
@@ -235,11 +243,11 @@ export default function AdminDashboard() {
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-3 overflow-hidden">
               <div className="h-10 w-10 shrink-0 flex items-center justify-center bg-white rounded-xl p-1 shadow-md">
-                <img src={bizdriveLogo} alt="Biz Drive CRM Logo" className="h-full w-full object-contain" />
+                <img src={bizdriveLogo} alt="BizDrive CRM logo" className="h-full w-full object-contain" />
               </div>
               {!isSidebarCollapsed && (
                 <div className="animate-fade">
-                  <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">Biz Drive CRM</h1>
+                  <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">BizDrive CRM</h1>
                   <span className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold">Admin Portal</span>
                 </div>
               )}
@@ -323,10 +331,10 @@ export default function AdminDashboard() {
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 shrink-0 flex items-center justify-center bg-white rounded-xl p-1 shadow-md">
-                <img src={bizdriveLogo} alt="Biz Drive CRM Logo" className="h-full w-full object-contain" />
+                <img src={bizdriveLogo} alt="BizDrive CRM logo" className="h-full w-full object-contain" />
               </div>
               <div>
-                <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">Biz Drive CRM</h1>
+                <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">BizDrive CRM</h1>
                 <span className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold">Admin Portal</span>
               </div>
             </div>
@@ -391,39 +399,41 @@ export default function AdminDashboard() {
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
 
         {/* TOP HEADER */}
-        <header className="flex items-center justify-between px-6 py-4 bg-[#070b13]/80 backdrop-blur-md border-b border-white/5 shrink-0 z-10">
-          <div className="flex items-center gap-3">
+        <header className="flex items-center justify-between gap-3 px-4 py-4 sm:px-6 bg-[#070b13]/80 backdrop-blur-md border-b border-white/5 shrink-0 z-10 has-[[data-download-overlay]]:z-30">
+          <div className="flex min-w-0 items-center gap-3">
             <Menu
               onClick={() => setIsMobileMenuOpen(true)}
               className="h-5 w-5 text-slate-400 lg:hidden cursor-pointer hover:text-white transition"
             />
-            <h2 className="text-lg font-bold text-slate-100 capitalize">
+            <h2 className="truncate text-lg font-bold text-slate-100 capitalize">
               {getTabTitle(activeTab)}
             </h2>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             {/* Search Input Bar */}
-            <div className="relative hidden sm:block">
+            <div className="relative hidden md:block">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search managers, reports..."
+                placeholder={activeTab === 'approvals' ? 'Search users...' : 'Search managers, reports...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 pr-4 py-1.5 w-64 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500/50 transition-colors text-slate-200 placeholder-slate-500"
+                className="pl-9 pr-4 py-1.5 w-40 lg:w-56 xl:w-64 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500/50 transition-colors text-slate-200 placeholder-slate-500"
               />
             </div>
 
             {/* Live Clock */}
-            <div className="text-xs text-slate-400 bg-slate-900/40 border border-white/5 px-3 py-1.5 rounded-lg font-mono">
+            <AdminComponentDownload key={activeTab} contentRef={contentRef} />
+
+            <div className="whitespace-nowrap text-xs text-slate-400 bg-slate-900/40 border border-white/5 px-3 py-1.5 rounded-lg font-mono">
               {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </div>
           </div>
         </header>
 
         {/* CONTAINER CONTENT */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        <div ref={contentRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6">
 
           {activeTab === 'dssr' && <DssrTab />}
 
@@ -432,40 +442,6 @@ export default function AdminDashboard() {
           {activeTab === 'attendance' && <DailyAttendance />}
 
           {activeTab === 'sales-calendar' && <SalespersonActivity />}
-
-          {activeTab === 'tracking' && (
-            <div className="space-y-6 animate-fade">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                  <h1 className="text-xl font-bold text-slate-100">Live Field Tracking</h1>
-                  <p className="text-slate-400 text-sm">Real-time GPS tracking of active sales representatives</p>
-                </div>
-
-                <div className="relative w-full sm:w-72">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <input
-                    type="text"
-                    className="w-full pl-9 pr-4 py-2 bg-[#0c1220] border border-white/10 rounded-xl text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500/50"
-                    placeholder="Search sales managers..."
-                  />
-                </div>
-              </div>
-
-              <div className="bg-[#0c1220] border border-white/5 rounded-2xl p-12 text-center flex flex-col items-center justify-center min-h-[450px]">
-                <div className="h-16 w-16 rounded-2xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center mb-4">
-                  <Map className="h-8 w-8 text-blue-400" />
-                </div>
-                <h3 className="text-lg font-semibold text-slate-200 mb-1">Interactive Field Map</h3>
-                <p className="text-slate-400 text-sm max-w-md mb-4">
-                  Real-time live map tracking component will display live field locations and route breadcrumbs.
-                </p>
-                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-semibold">
-                  <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-                  Tracking 12 Active Representatives
-                </span>
-              </div>
-            </div>
-          )}
 
           {activeTab === 'overview' && <ChiefAdminLeadsDashboard />}
 
@@ -483,13 +459,14 @@ export default function AdminDashboard() {
                     onChange={(event) => setSelectedRole(event.target.value)}
                     className="rounded-lg border border-white/10 bg-[#0c1220] px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500/50"
                   >
-                    <option value="all">All roles</option>
-                    {availableRoles.map((role) => <option key={role} value={role}>{role}</option>)}
+                    <option value="all">All</option>
+                    <option value="salesmanager">Sales Managers</option>
+                    <option value="insidesales">Inside Sales</option>
                   </select>
                   <button
                     type="button"
                     onClick={() => setUsersRefreshKey((key) => key + 1)}
-                    disabled={isLoadingUsers}
+                    disabled={isLoadingUsers || deletingUserId !== null}
                     className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-[#0c1220] px-3 py-2 text-sm text-slate-200 hover:bg-white/5 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLoadingUsers ? 'animate-spin' : ''}`} />
@@ -513,7 +490,7 @@ export default function AdminDashboard() {
                   <div className="px-4 py-12 text-center text-sm text-slate-400">Loading users...</div>
                 ) : filteredUsers.length === 0 ? (
                   <div className="px-4 py-12 text-center text-sm text-slate-400">
-                    {usersError ? 'User list is unavailable.' : searchQuery.trim() || selectedRole !== 'all' ? 'No matching users.' : 'No users found.'}
+                    {usersError ? 'User list is unavailable.' : userSearch || selectedRole !== 'all' ? 'No matching users.' : 'No users found.'}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -533,7 +510,7 @@ export default function AdminDashboard() {
                           const lastName = user.lastName || user.lastname || user.last_name || '';
                           const name = `${firstName} ${lastName}`.trim() || user.name || user.username || 'Unnamed user';
                           const email = user.email || user.emailAddress || user.email_address || '—';
-                          const role = getUserRole(user);
+                          const role = user.roleKeys.map(key => USER_ROLE_LABELS[key]).join(', ');
                           const rowKey = userId ?? user.email ?? `${name}-${index}`;
 
                           return (
@@ -541,17 +518,29 @@ export default function AdminDashboard() {
                               <td className="px-4 py-3 font-medium text-slate-100">{name}</td>
                               <td className="px-4 py-3">{email}</td>
                               <td className="px-4 py-3">{role}</td>
-                              <td className="px-4 py-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteUser(user)}
-                                  disabled={userId == null || deletingUserId === String(userId)}
-                                  aria-label={`Delete ${name}`}
-                                  title="Delete user"
-                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-500/20 text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  <Trash2 className={`h-4 w-4 ${deletingUserId === String(userId) ? 'animate-pulse' : ''}`} />
-                                </button>
+                              <td className="px-4 py-3">
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setReportUser({ id: userId, name, email: email === '—' ? '' : email, role })}
+                                    disabled={userId == null}
+                                    aria-label={`Download report for ${name}`}
+                                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-sky-500/25 px-2.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <Download className="h-4 w-4" aria-hidden="true" />
+                                    <span className="hidden sm:inline">Report</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteUser(user)}
+                                    disabled={userId == null || deletingUserId !== null}
+                                    aria-label={`Delete ${name}`}
+                                    title="Delete user"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-500/20 text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <Trash2 className={`h-4 w-4 ${deletingUserId === String(userId) ? 'animate-pulse' : ''}`} />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -564,6 +553,9 @@ export default function AdminDashboard() {
             </section>
           )}
         </div>
+        {activeTab === 'approvals' && reportUser && (
+          <UserActivityReportDialog user={reportUser} onClose={() => setReportUser(null)} />
+        )}
       </main>
     </div>
   );

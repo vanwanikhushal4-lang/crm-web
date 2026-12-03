@@ -138,7 +138,7 @@ function showCode(code, fallback) {
 
 function MetricCard({ label, value, detail, icon: Icon, tone }) {
   return (
-    <div className={PANEL + ' flex items-start justify-between gap-3 p-5'}>
+    <div data-download-component={label} className={PANEL + ' flex items-start justify-between gap-3 p-5'}>
       <div>
         <div className="text-sm font-medium text-slate-400">{label}</div>
         <div className="mt-1 text-3xl font-bold tracking-tight tabular-nums text-white">{value.toLocaleString('en-IN')}</div>

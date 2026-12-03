@@ -736,7 +736,6 @@ export const getAllUsers = async () => {
     }
   }
 };
-
 export const deleteUserById = async (id) => {
   try {
     return await apiMethods.delete(`deleteUserById/${encodeURIComponent(id)}`);

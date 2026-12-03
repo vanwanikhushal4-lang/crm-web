@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus,
   Search,
@@ -45,10 +45,11 @@ import {
   getAttachmentForMeeting,
   uploadMeetingAttachment,
   saveMoMDetailsOfCustomer,
-  getAllMomDetails,
   getAllProducts,
   getAllMomDetailsByCurrentUser
 } from '../../api/apiFunctions/Login/Login_api_function';
+import { activityDate, buildMeetingActivities, getSavedMomFields } from '../common/meetingActivity';
+import SavedMomDetails from '../common/SavedMomDetails';
 
 const VIRTUAL_MEETING_LOCATION = 'Virtual';
 const emptyMeetingForm = {
@@ -61,6 +62,65 @@ const emptyMeetingForm = {
 };
 const meetingTimeInputClass = 'min-w-0 rounded-lg border border-white/10 bg-slate-900 px-2 py-2 text-sm text-slate-100 focus:border-blue-500 focus:outline-none';
 const padTime = (value) => String(value).padStart(2, '0');
+
+function activityList(response) {
+  return [response, response?.data, response?.data?.data, response?.data?.content, response?.content].find(Array.isArray);
+}
+
+function MeetingActivityCard({ activity, onOpen, onDelete, deletingMeetingId, statusUnavailable }) {
+  const { meeting, company, contact, moms, isMomCompleted } = activity;
+  const meetingLogId = meeting?.meetingLogId || meeting?.logId || meeting?.id;
+  const startTime = activityDate(meeting?.startTime || meeting?.start_time);
+  const location = meeting?.locationName || meeting?.location;
+  const isDeleting = meetingLogId && deletingMeetingId === String(meetingLogId);
+
+  return (
+    <article className="rounded-xl border border-slate-700/70 bg-slate-900/55">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+        <div className="min-w-0">
+          <h4 className="break-words text-sm font-semibold text-slate-100">{company}</h4>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+            {contact && <span>{contact}</span>}
+            {startTime && <span className="inline-flex items-center gap-1"><Clock size={13} />{startTime.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</span>}
+            {location && <span className="inline-flex items-center gap-1"><MapPin size={13} />{location}</span>}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isMomCompleted ? (
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-300">
+              <CheckCircle size={13} aria-hidden="true" /> MOM completed
+            </span>
+          ) : (
+            <span className={`text-xs font-medium ${statusUnavailable ? 'text-slate-400' : 'text-amber-300'}`}>
+              {statusUnavailable ? 'MOM status unavailable' : 'Pending MOM'}
+            </span>
+          )}
+          {meeting && (
+            <button type="button" onClick={() => onOpen(meeting)}
+              className="rounded-lg border border-blue-400/25 px-2.5 py-1.5 text-xs font-semibold text-blue-300 hover:bg-blue-500/15 focus-visible:outline-2 focus-visible:outline-blue-400">
+              {isMomCompleted ? 'Meeting actions' : 'Log MOM / Check In'}
+            </button>
+          )}
+          {meetingLogId && (
+            <button type="button" onClick={event => onDelete(meeting, event)} disabled={isDeleting}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+              title="Delete meeting log" aria-label={`Delete meeting ${company}`}>
+              {isDeleting ? <Loader size={15} className="animate-spin" /> : <Trash2 size={15} />}
+            </button>
+          )}
+        </div>
+      </div>
+      {moms.length > 0 && (
+        <details className="border-t border-slate-700/70">
+          <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-blue-300 hover:bg-slate-800/50 focus-visible:outline-2 focus-visible:outline-blue-400">
+            {moms.length === 1 ? 'View MOM' : `View ${moms.length} MOMs`}
+          </summary>
+          <SavedMomDetails entries={moms} />
+        </details>
+      )}
+    </article>
+  );
+}
 
 function MeetingDateTimeField({ label, value, onChange }) {
   const [date, time = '09:00'] = value.split('T');
@@ -105,13 +165,14 @@ function MeetingDateTimeField({ label, value, onChange }) {
   );
 }
 
-export default function CalendarTab() {
-  const [username, setUsername] = useState('User');
+export default function CalendarTab({ title = 'Activity' }) {
+  const username = localStorage.getItem('userName') || localStorage.getItem('username') || 'Salesperson';
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('All'); // All, Meetings, Tasks, Calls
   const [isLoading, setIsLoading] = useState(false);
 
   const scrollContainerRef = useRef(null);
+  const latestLoad = useRef(0);
   const callImportInputRef = useRef(null);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -276,66 +337,44 @@ export default function CalendarTab() {
     followUpDate: ''
   });
   const [currentUserMoms, setCurrentUserMoms] = useState([]);
-
-  // Fetch logged in salesperson name
-  useEffect(() => {
-    const userMail = localStorage.getItem('email') || '';
-    const userRole = localStorage.getItem('role') || '';
-    const userName = localStorage.getItem('username') || userMail.split('@')[0] || 'Salesperson';
-    // Format capitalize
-    const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-    setUsername(userName.split(' ').map(capitalize).join(' '));
-  }, []);
+  const [meetingLoadError, setMeetingLoadError] = useState(false);
+  const meetingActivities = useMemo(
+    () => buildMeetingActivities(meetings, currentUserMoms, customers),
+    [meetings, currentUserMoms, customers],
+  );
+  const selectedActivity = meetingActivities.find(activity => activity.meeting && activity.meeting === selectedMeeting);
+  const latestActivityDate = useMemo(() => {
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    const dates = [
+      ...meetingActivities.map(({ date }) => date),
+      ...tasks.map(task => activityDate(task.dueDate)),
+      ...calls.map(getCallDateObject),
+    ];
+    return dates.reduce((latest, date) =>
+      date && date <= today && (!latest || date > latest) ? date : latest, null);
+  }, [meetingActivities, tasks, calls]);
 
   // Fetch initial master lists from backend API
   const fetchData = async () => {
+    const loadId = ++latestLoad.current;
     setIsLoading(true);
-    try {
-      // Get all customers by current user ID
-      const userId = localStorage.getItem('userId') || '2';
-      const customerRes = await getAllCustomersByUserId(userId);
-      if (customerRes && Array.isArray(customerRes.data)) {
-        setCustomers(customerRes.data);
-      } else if (Array.isArray(customerRes)) {
-        setCustomers(customerRes);
-      }
-
-      // Get meetings logs
-      const meetingsRes = await getAllMeetingLogs();
-      if (meetingsRes && Array.isArray(meetingsRes.data)) {
-        setMeetings(meetingsRes.data);
-      } else if (Array.isArray(meetingsRes)) {
-        setMeetings(meetingsRes);
-      }
-
-      // Get tasks list
-      const tasksRes = await getTaskLogs();
-      if (tasksRes && Array.isArray(tasksRes.data)) {
-        setTasks(tasksRes.data);
-      } else if (Array.isArray(tasksRes)) {
-        setTasks(tasksRes);
-      }
-
-      // Get calls list
-      const callsRes = await getCalls();
-      if (callsRes && Array.isArray(callsRes.data)) {
-        setCalls(callsRes.data);
-      } else if (Array.isArray(callsRes)) {
-        setCalls(callsRes);
-      }
-
-      // Get products list
-      const productsRes = await getAllProducts().catch(() => []);
-      const prodArr = Array.isArray(productsRes?.data) ? productsRes.data : Array.isArray(productsRes) ? productsRes : [];
-      setProductsCatalog(prodArr);
-
-      // Get MOMs for current user
-      const momsRes = await getAllMomDetailsByCurrentUser().catch(() => []);
-      const momsArr = Array.isArray(momsRes?.data) ? momsRes.data : Array.isArray(momsRes) ? momsRes : [];
-      setCurrentUserMoms(momsArr);
-    } catch (error) {
-      console.error('Error fetching calendar API data:', error);
-    } finally {
+    const userId = localStorage.getItem('userId') || '2';
+    const loadList = async (request, setList) => {
+      const list = activityList(await request);
+      if (!list) throw new Error('Unexpected activity response');
+      if (loadId === latestLoad.current) setList(list);
+    };
+    const [meetingResult, momResult] = await Promise.allSettled([
+      loadList(getAllMeetingLogs(), setMeetings),
+      loadList(getAllMomDetailsByCurrentUser(), setCurrentUserMoms),
+      loadList(getAllCustomersByUserId(userId), setCustomers),
+      loadList(getTaskLogs(), setTasks),
+      loadList(getCalls(), setCalls),
+      loadList(getAllProducts(), setProductsCatalog),
+    ]);
+    if (loadId === latestLoad.current) {
+      setMeetingLoadError(meetingResult.status === 'rejected' || momResult.status === 'rejected');
       setIsLoading(false);
     }
   };
@@ -404,55 +443,10 @@ export default function CalendarTab() {
     }
   };
 
-  // Check if MoM is completed for a meeting
-  const isMomCompleted = (meeting) => {
-    if (!meeting) return false;
-    
-    // Gather all possible meeting identifiers
-    const meetingIds = [
-      meeting.meetingId,
-      meeting.plannedMeetingId,
-      meeting.meetingLogId,
-      meeting.logId,
-      meeting.id
-    ].map(id => String(id || '')).filter(Boolean);
-
-    // 1. Match by meeting identifiers
-    if (meetingIds.length > 0) {
-      const matchedById = currentUserMoms.some((mom) => {
-        const momMeetingIds = [
-          mom.meetingId,
-          mom.meeting_id,
-          mom.plannedMeetingId,
-          mom.planned_meeting_id,
-          mom.meetingLogId,
-          mom.meeting_log_id
-        ].map(id => String(id || '')).filter(Boolean);
-
-        // Also check if mom has meetingIds array
-        if (Array.isArray(mom.meetingIds)) {
-          mom.meetingIds.forEach((id) => {
-            if (id) momMeetingIds.push(String(id));
-          });
-        }
-
-        return momMeetingIds.some(momId => meetingIds.includes(momId));
-      });
-      
-      if (matchedById) return true;
-    }
-
-    // 2. Match by customer name / company name (fallback)
-    const mCompName = (meeting.companyName || meeting.name || '').toLowerCase().trim();
-    if (mCompName) {
-      const matchedByName = currentUserMoms.some((mom) => {
-        const momCompName = (mom.customerName || mom.companyName || '').toLowerCase().trim();
-        return momCompName === mCompName;
-      });
-      if (matchedByName) return true;
-    }
-
-    return false;
+  const openMeetingActions = (meeting) => {
+    setSelectedMeeting(meeting);
+    fetchAttachments(meeting);
+    setShowActionOverlay(true);
   };
 
   // Fetch attachments when a meeting is selected
@@ -1110,12 +1104,13 @@ export default function CalendarTab() {
     }
   };
 
-  const jumpToToday = () => {
-    const today = new Date();
-    setSelectedDate(today);
-    setActiveMonth(today.getMonth());
-    setActiveYear(today.getFullYear());
+  const selectActivityDate = (date) => {
+    setSelectedDate(date);
+    setActiveMonth(date.getMonth());
+    setActiveYear(date.getFullYear());
   };
+
+  const jumpToToday = () => selectActivityDate(new Date());
 
   // Shift selection day-by-day
   const shiftDay = (direction) => {
@@ -1142,18 +1137,15 @@ export default function CalendarTab() {
     );
   };
 
-  // Filtered lists for rendering
-  const getDailyMeetings = () => {
-    return meetings.filter((m) => {
-      const matchSearch =
-        searchQuery === '' ||
-        (m.companyName && m.companyName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (m.contactPersonName && m.contactPersonName.toLowerCase().includes(searchQuery.toLowerCase()));
-
-      const dateObj = m.startTime ? new Date(m.startTime) : null;
-      return dateObj && isSameDay(dateObj, selectedDate) && matchSearch;
-    });
-  };
+  const meetingQuery = searchQuery.trim().toLowerCase();
+  const matchingMeetingActivities = meetingActivities.filter(({ company, contact, moms }) =>
+    [company, contact, ...moms.flatMap(({ mom }) => Object.values(getSavedMomFields(mom)))]
+      .some(value => String(value ?? '').toLowerCase().includes(meetingQuery))
+  );
+  const displayMeetings = matchingMeetingActivities.filter(activity =>
+    activity.date && isSameDay(activity.date, selectedDate)
+  );
+  const undatedMoms = matchingMeetingActivities.filter(activity => !activity.date && activity.moms.length > 0);
 
   const getDailyTasks = () => {
     return tasks.filter((t) => {
@@ -1182,10 +1174,7 @@ export default function CalendarTab() {
 
   // Counter badge helper for day strip
   const getDayActivitiesCount = (dateVal) => {
-    const mCount = meetings.filter((m) => {
-      const d = m.startTime ? new Date(m.startTime) : null;
-      return d && isSameDay(d, dateVal);
-    }).length;
+    const mCount = meetingActivities.filter(activity => activity.date && isSameDay(activity.date, dateVal)).length;
 
     const tCount = tasks.filter((t) => {
       const d = t.dueDate ? new Date(t.dueDate) : null;
@@ -1200,7 +1189,6 @@ export default function CalendarTab() {
     return mCount + tCount + cCount;
   };
 
-  const displayMeetings = getDailyMeetings();
   const displayTasks = getDailyTasks();
   const displayCalls = getDailyCalls();
 
@@ -1211,9 +1199,9 @@ export default function CalendarTab() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0b1628]/60 backdrop-blur-md border border-white/5 p-5 rounded-2xl shadow-lg">
         <div>
           <h1 className="text-xl font-bold bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">
-            {username}'s Calendar
+            {username}'s {title}
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">Manage planned visits, tasks, and follow-ups</p>
+          <p className="text-xs text-slate-400 mt-0.5">Meetings, MOMs, tasks, and calls</p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -1245,9 +1233,9 @@ export default function CalendarTab() {
       <div className="bg-[#0b1628]/60 border border-white/5 rounded-2xl p-5 shadow-lg space-y-4">
         
         {/* Month Selector */}
-        <div className="flex justify-between items-center px-2">
+        <div className="flex flex-wrap justify-between items-center gap-2 px-2">
           <div className="flex items-center gap-1">
-            <button onClick={prevMonth} className="p-1.5 rounded-lg hover:bg-slate-800/80 text-slate-400 hover:text-white transition">
+            <button type="button" aria-label="Previous month" onClick={prevMonth} className="p-1.5 rounded-lg hover:bg-slate-800/80 text-slate-400 hover:text-white transition">
               <ChevronLeft className="h-4 w-4" />
             </button>
             
@@ -1259,17 +1247,25 @@ export default function CalendarTab() {
               {getMonthName(activeMonth)} {activeYear}
             </button>
 
-            <button onClick={nextMonth} className="p-1.5 rounded-lg hover:bg-slate-800/80 text-slate-400 hover:text-white transition">
+            <button type="button" aria-label="Next month" onClick={nextMonth} className="p-1.5 rounded-lg hover:bg-slate-800/80 text-slate-400 hover:text-white transition">
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
 
-          <button
-            onClick={jumpToToday}
-            className="px-3 py-1 bg-blue-600/10 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/20 hover:border-blue-500 rounded-lg text-xs font-bold transition uppercase tracking-widest"
-          >
-            Today
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {latestActivityDate && !isSameDay(latestActivityDate, selectedDate) && (
+              <button type="button" onClick={() => {
+                selectActivityDate(latestActivityDate);
+                setFilterType('All');
+              }} className="rounded-lg border border-slate-700 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800">
+                Latest activity · {latestActivityDate.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+              </button>
+            )}
+            <button type="button" onClick={jumpToToday}
+              className="px-3 py-1 bg-blue-600/10 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/20 hover:border-blue-500 rounded-lg text-xs font-bold transition uppercase tracking-widest">
+              Today
+            </button>
+          </div>
         </div>
 
         {/* Day Selector Strip */}
@@ -1392,142 +1388,31 @@ export default function CalendarTab() {
               </div>
             </div>
 
-            {/* Table block for Meetings */}
             {!collapseMeetings && (
-              <div className="overflow-x-auto">
-                {displayMeetings.length > 0 ? (
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-white/10 bg-slate-900/50 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                        <th className="py-3.5 px-5">Company / Contact</th>
-                        <th className="py-3.5 px-4">Time</th>
-                        <th className="py-3.5 px-4">Location</th>
-                        <th className="py-3.5 px-4">MoM Status</th>
-                        <th className="py-3.5 px-5 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5 text-xs">
-                      {displayMeetings.map((meeting) => {
-                        const momDone = isMomCompleted(meeting);
-                        return (
-                          <tr
-                            key={meeting.id || meeting.meetingLogId}
-                            onClick={() => {
-                              setSelectedMeeting(meeting);
-                              fetchAttachments(meeting);
-                              setShowActionOverlay(true);
-                            }}
-                            className="hover:bg-slate-900/60 transition cursor-pointer group"
-                          >
-                            {/* Company & Contact */}
-                            <td className="py-3.5 px-5">
-                              <div className="flex flex-col gap-0.5">
-                                <span className="font-bold text-slate-100 text-sm group-hover:text-blue-400 transition">
-                                  {meeting.companyName || meeting.name || 'Client Visit'}
-                                </span>
-                                {meeting.contactPersonName && (
-                                  <span className="text-[11px] text-slate-400 font-medium">
-                                    👤 {meeting.contactPersonName}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Time */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-300">
-                                <Clock className="h-3.5 w-3.5 text-blue-400" />
-                                {(() => {
-                                  const raw = meeting.startTime;
-                                  if (!raw) return 'Flexible';
-                                  // If backend sent time with 'Z', strip it to avoid UTC shift
-                                  const sanitized = typeof raw === 'string' && raw.endsWith('Z') ? raw.slice(0, -1) : raw;
-                                  const date = new Date(sanitized);
-                                  if (Number.isNaN(date.getTime())) return raw;
-                                  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-                                })()}
-                              </span>
-                            </td>
-
-                            {/* Location */}
-                            <td className="py-3.5 px-4">
-                              {meeting.locationName ? (
-                                <span className="inline-flex items-center gap-1 text-slate-300 truncate max-w-xs">
-                                  <MapPin className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                                  <span className="truncate">{meeting.locationName}</span>
-                                </span>
-                              ) : (
-                                <span className="text-slate-500 font-mono text-[11px]">N/A</span>
-                              )}
-                            </td>
-
-                            {/* Status Badge */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              {momDone ? (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
-                                  <CheckCircle className="h-3 w-3" />
-                                  Completed
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
-                                  <Clock className="h-3 w-3" />
-                                  Pending MOM
-                                </span>
-                              )}
-                            </td>
-
-                            {/* Action */}
-                            <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center justify-end gap-2">
-                                {momDone ? (
-                                  <span className="text-xs text-emerald-400 font-semibold inline-flex items-center gap-1">
-                                    MOM Submitted ✓
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setSelectedMeeting(meeting);
-                                      fetchAttachments(meeting);
-                                      setShowActionOverlay(true);
-                                    }}
-                                    className="px-3 py-1.5 bg-blue-600/10 hover:bg-blue-600 border border-blue-500/20 hover:border-blue-500 text-blue-400 hover:text-white rounded-lg text-xs font-bold transition inline-flex items-center gap-1"
-                                  >
-                                    <span>Log MOM / Check In</span>
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDeleteMeeting(meeting, e)}
-                                  disabled={deletingMeetingId === String(meeting.meetingLogId || meeting.logId || meeting.id)}
-                                  className="p-1.5 rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:bg-rose-600 hover:text-white disabled:opacity-50 transition"
-                                  title="Delete meeting log"
-                                  aria-label={`Delete meeting ${meeting.companyName || meeting.name || ''}`}
-                                >
-                                  {deletingMeetingId === String(meeting.meetingLogId || meeting.logId || meeting.id)
-                                    ? <Loader className="h-4 w-4 animate-spin" />
-                                    : <Trash2 className="h-4 w-4" />}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                ) : (
-                  <div className="p-6 border-t border-white/5 flex flex-col items-center justify-center gap-3 text-center bg-slate-950/20">
-                    <p className="text-xs text-slate-500 font-medium">No meetings scheduled for this day</p>
-                    <button
-                      onClick={openMeetingForm}
-                      className="px-4 py-2 bg-blue-600/10 hover:bg-blue-600 border border-blue-500/20 hover:border-blue-500 text-blue-400 hover:text-white rounded-xl text-xs font-bold transition flex items-center gap-1"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Log Meeting
-                    </button>
-                  </div>
+              <div className="space-y-3 p-4">
+                {meetingLoadError && (
+                  <p role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
+                    Some meetings or MOMs could not be loaded. Use Refresh logs to try again.
+                  </p>
+                )}
+                {displayMeetings.map(activity => (
+                  <MeetingActivityCard key={activity.key} activity={activity} onOpen={openMeetingActions}
+                    onDelete={handleDeleteMeeting} deletingMeetingId={deletingMeetingId} statusUnavailable={isLoading || meetingLoadError} />
+                ))}
+                {displayMeetings.length === 0 && (
+                  <p className="py-6 text-center text-sm text-slate-400">
+                    {isLoading ? 'Loading meetings…' : 'No meetings or completed MOMs for this day.'}
+                  </p>
+                )}
+                {undatedMoms.length > 0 && (
+                  <details className="rounded-xl border border-slate-700/70">
+                    <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-300">
+                      Completed MOMs without a date ({undatedMoms.length})
+                    </summary>
+                    <div className="space-y-3 px-3 pb-3">
+                      {undatedMoms.map(activity => <MeetingActivityCard key={activity.key} activity={activity} />)}
+                    </div>
+                  </details>
                 )}
               </div>
             )}
@@ -2597,20 +2482,22 @@ export default function CalendarTab() {
                   <FileText className="h-3.5 w-3.5 text-indigo-400" />
                   3. Fill Minutes of Meeting (MOM)
                 </span>
-                {isMomCompleted(selectedMeeting) && (
+                {selectedActivity?.isMomCompleted && (
                   <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
                     MOM Submitted ✓
                   </span>
                 )}
               </span>
 
-              {!showMomForm ? (
+              {selectedActivity?.isMomCompleted && !selectedActivity.moms.length ? (
+                <p className="text-xs text-slate-400">The meeting has a saved MOM. Its details aren’t available in this account’s activity.</p>
+              ) : !showMomForm ? (
                 <button
                   onClick={() => setShowMomForm(true)}
                   className="w-full py-2 bg-indigo-600/10 hover:bg-indigo-600 border border-indigo-500/20 hover:border-indigo-500 text-indigo-400 hover:text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow"
                 >
                   <FileText className="h-4 w-4" />
-                  {isMomCompleted(selectedMeeting) ? 'Update MOM Details' : 'Fill MOM Details'}
+                  {selectedActivity?.isMomCompleted ? 'Update MOM Details' : 'Fill MOM Details'}
                 </button>
               ) : (
                 <form onSubmit={handleMOMSubmit} className="space-y-4 animate-fade text-left">
