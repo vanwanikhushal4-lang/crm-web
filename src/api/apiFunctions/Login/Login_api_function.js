@@ -736,6 +736,16 @@ export const getAllUsers = async () => {
     }
   }
 };
+
+export const deleteUserById = async (id) => {
+  try {
+    return await apiMethods.delete(`deleteUserById/${encodeURIComponent(id)}`);
+  } catch (error) {
+    console.error('Delete User Error:', error);
+    throw error;
+  }
+};
+
 // Add this right next to your getActiveOutsiders function
 export const getOutsideUserLocations = async (userId) => {
   try {

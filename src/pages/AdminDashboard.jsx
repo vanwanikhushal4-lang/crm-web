@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -14,7 +14,9 @@ import {
   ChevronRight,
   User,
   FileText,
-  Headphones
+  Headphones,
+  RefreshCw,
+  Trash2
 } from 'lucide-react';
 import bizdriveLogo from '../assets/BIZDRIVE-LOGO.png';
 import DailyAttendance from './Admin/DailyAttendance';
@@ -22,7 +24,32 @@ import SalespersonActivity from './Admin/SalespersonActivity';
 import ChiefAdminLeadsDashboard from './Admin/ChiefAdminLeadsDashboard';
 import DssrTab from './Admin/DssrTab';
 import InsideSalesDashboard from './Admin/InsideSalesDashboard';
-import { getAllUsers } from '../api/apiFunctions/Login/Login_api_function';
+import { deleteUserById, getAllUsers } from '../api/apiFunctions/Login/Login_api_function';
+
+const getUserRole = (user) => {
+  const roleValue = user.role
+    ?? user.roleName
+    ?? user.role_name
+    ?? user.roleType
+    ?? user.role_type
+    ?? user.userRole
+    ?? user.user_role
+    ?? user.userType
+    ?? user.user_type
+    ?? user.designation
+    ?? user.organizationDetails?.role
+    ?? user.organizationDetails?.roleName;
+
+  if (Array.isArray(roleValue)) {
+    return roleValue.map((role) => typeof role === 'object'
+      ? role.name ?? role.roleName ?? role.label ?? role.value
+      : role).filter(Boolean).join(', ') || '—';
+  }
+  if (roleValue && typeof roleValue === 'object') {
+    return roleValue.name ?? roleValue.roleName ?? roleValue.label ?? roleValue.value ?? '—';
+  }
+  return String(roleValue ?? '').trim() || '—';
+};
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
@@ -43,6 +70,12 @@ export default function AdminDashboard() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [users, setUsers] = useState([]);
+  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+  const [deletingUserId, setDeletingUserId] = useState(null);
+  const [usersError, setUsersError] = useState('');
+  const [usersRefreshKey, setUsersRefreshKey] = useState(0);
+  const [selectedRole, setSelectedRole] = useState('all');
 
   // Live clock
   useEffect(() => {
@@ -71,6 +104,96 @@ export default function AdminDashboard() {
     }
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'approvals') return undefined;
+
+    let isMounted = true;
+    Promise.resolve()
+      .then(() => {
+        if (!isMounted) return undefined;
+        setIsLoadingUsers(true);
+        setUsersError('');
+        return getAllUsers();
+      })
+      .then((response) => {
+        if (!response) return;
+        const list = Array.isArray(response)
+          ? response
+          : Array.isArray(response?.users)
+            ? response.users
+            : Array.isArray(response?.data)
+              ? response.data
+              : Array.isArray(response?.data?.users)
+                ? response.data.users
+                : [];
+        if (isMounted) setUsers(list);
+      })
+      .catch((error) => {
+        console.error('Error loading users:', error);
+        if (isMounted) setUsersError('Unable to load users. Please try again.');
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingUsers(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab, usersRefreshKey]);
+
+  const handleDeleteUser = async (user) => {
+    const userId = user.id ?? user.userId ?? user.user_id ?? user._id;
+    if (userId == null) {
+      setUsersError('This user has no ID and cannot be deleted.');
+      return;
+    }
+
+    const firstName = user.firstName || user.firstname || user.first_name || '';
+    const lastName = user.lastName || user.lastname || user.last_name || '';
+    const displayName = `${firstName} ${lastName}`.trim() || user.name || user.username || user.email || `User ${userId}`;
+    if (!window.confirm(`Delete ${displayName}? This action cannot be undone.`)) return;
+
+    setDeletingUserId(String(userId));
+    setUsersError('');
+    try {
+      await deleteUserById(userId);
+      setUsers((currentUsers) => currentUsers.filter((item) => {
+        const itemId = item.id ?? item.userId ?? item.user_id ?? item._id;
+        return String(itemId) !== String(userId);
+      }));
+    } catch (error) {
+      console.error('Error deleting user:', error);
+      setUsersError(error?.response?.data?.message || 'Unable to delete this user. Please try again.');
+    } finally {
+      setDeletingUserId(null);
+    }
+  };
+
+  const filteredUsers = users.filter((user) => {
+    const searchableText = [
+      user.firstName,
+      user.firstname,
+      user.first_name,
+      user.lastName,
+      user.lastname,
+      user.last_name,
+      user.name,
+      user.username,
+      user.email,
+      user.emailAddress,
+      user.email_address,
+      getUserRole(user),
+      user.id,
+      user.userId,
+      user.user_id,
+    ].filter(Boolean).join(' ').toLowerCase();
+    const matchesSearch = searchableText.includes(searchQuery.trim().toLowerCase());
+    const matchesRole = selectedRole === 'all' || getUserRole(user) === selectedRole;
+    return matchesSearch && matchesRole;
+  });
+  const availableRoles = [...new Set(users.map(getUserRole).filter((role) => role !== '—'))]
+    .sort((left, right) => left.localeCompare(right));
+
   const navigationItems = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
     { id: 'dssr', label: 'DSSR Activity', icon: FileText },
@@ -78,7 +201,7 @@ export default function AdminDashboard() {
     { id: 'attendance', label: 'Daily Attendance', icon: Clock },
     { id: 'tracking', label: 'Live Map Tracking', icon: Map },
     { id: 'sales-calendar', label: 'Calendars', icon: CalendarDays },
-    { id: 'approvals', label: 'User Approvals', icon: Users },
+    { id: 'approvals', label: 'Users', icon: Users },
   ];
 
   const getTabTitle = (tab) => {
@@ -96,7 +219,7 @@ export default function AdminDashboard() {
       case 'sales-calendar':
         return 'Calendars & Sales Activity';
       case 'approvals':
-        return 'User Approvals';
+        return 'Users';
       default:
         return 'Admin Portal';
     }
@@ -347,15 +470,98 @@ export default function AdminDashboard() {
           {activeTab === 'overview' && <ChiefAdminLeadsDashboard />}
 
           {activeTab === 'approvals' && (
-            <div className="bg-[#0c1220] border border-white/5 rounded-2xl p-12 text-center flex flex-col items-center justify-center min-h-[400px] animate-fade">
-              <div className="h-16 w-16 rounded-2xl bg-slate-800 border border-white/10 flex items-center justify-center mb-4">
-                <Users className="h-8 w-8 text-slate-400" />
+            <section className="space-y-5 animate-fade">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-semibold text-slate-100">Users</h2>
+                  <p className="mt-1 text-sm text-slate-400">Manage registered accounts and filter by role.</p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    aria-label="Filter users by role"
+                    value={selectedRole}
+                    onChange={(event) => setSelectedRole(event.target.value)}
+                    className="rounded-lg border border-white/10 bg-[#0c1220] px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500/50"
+                  >
+                    <option value="all">All roles</option>
+                    {availableRoles.map((role) => <option key={role} value={role}>{role}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setUsersRefreshKey((key) => key + 1)}
+                    disabled={isLoadingUsers}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-[#0c1220] px-3 py-2 text-sm text-slate-200 hover:bg-white/5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${isLoadingUsers ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
               </div>
-              <h3 className="text-lg font-semibold text-slate-200 mb-1">User Approvals</h3>
-              <p className="text-slate-400 text-sm max-w-md">
-                No pending user registration approvals found. New account requests will appear here.
-              </p>
-            </div>
+
+              {usersError && (
+                <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                  {usersError}
+                </div>
+              )}
+
+              <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0c1220]">
+                <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                  <span className="text-sm font-medium text-slate-200">Registered users</span>
+                  <span className="text-xs text-slate-400">{filteredUsers.length} of {users.length}</span>
+                </div>
+                {isLoadingUsers ? (
+                  <div className="px-4 py-12 text-center text-sm text-slate-400">Loading users...</div>
+                ) : filteredUsers.length === 0 ? (
+                  <div className="px-4 py-12 text-center text-sm text-slate-400">
+                    {usersError ? 'User list is unavailable.' : searchQuery.trim() || selectedRole !== 'all' ? 'No matching users.' : 'No users found.'}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-sm">
+                      <thead className="bg-white/[0.03] text-xs uppercase text-slate-400">
+                        <tr>
+                          <th className="px-4 py-3 font-medium">Name</th>
+                          <th className="px-4 py-3 font-medium">Email</th>
+                          <th className="px-4 py-3 font-medium">Role</th>
+                          <th className="px-4 py-3 text-right font-medium">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {filteredUsers.map((user, index) => {
+                          const userId = user.id ?? user.userId ?? user.user_id ?? user._id;
+                          const firstName = user.firstName || user.firstname || user.first_name || '';
+                          const lastName = user.lastName || user.lastname || user.last_name || '';
+                          const name = `${firstName} ${lastName}`.trim() || user.name || user.username || 'Unnamed user';
+                          const email = user.email || user.emailAddress || user.email_address || '—';
+                          const role = getUserRole(user);
+                          const rowKey = userId ?? user.email ?? `${name}-${index}`;
+
+                          return (
+                            <tr key={rowKey} className="text-slate-300 hover:bg-white/[0.02]">
+                              <td className="px-4 py-3 font-medium text-slate-100">{name}</td>
+                              <td className="px-4 py-3">{email}</td>
+                              <td className="px-4 py-3">{role}</td>
+                              <td className="px-4 py-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteUser(user)}
+                                  disabled={userId == null || deletingUserId === String(userId)}
+                                  aria-label={`Delete ${name}`}
+                                  title="Delete user"
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-500/20 text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <Trash2 className={`h-4 w-4 ${deletingUserId === String(userId) ? 'animate-pulse' : ''}`} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
           )}
         </div>
       </main>
