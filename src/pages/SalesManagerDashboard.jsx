@@ -38,6 +38,7 @@ export default function SalesManagerDashboard() {
 
   const portalTitle = isOutsider ? 'Outsider Portal' : 'Sales Portal';
   const roleLabel = isOutsider ? 'Outsider' : 'Sales Manager';
+  const activityLabel = isOutsider ? 'Calendar' : 'Activity';
   const tabStorageKey = isOutsider ? 'outsiderActiveTab' : 'salesActiveTab';
 
   const [activeTab, setActiveTab] = useState(() => {
@@ -136,7 +137,7 @@ export default function SalesManagerDashboard() {
 
   const navigationItems = [
     { id: 'pipeline', label: 'Pipeline', icon: TrendingUp },
-    { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
+    { id: 'calendar', label: activityLabel, icon: CalendarIcon },
     { id: 'home', label: 'Home', icon: Home },
     { id: 'contacts', label: 'Contacts', icon: Users },
     { id: 'shareContact', label: 'Share Contact', icon: Share2 },
@@ -152,11 +153,11 @@ export default function SalesManagerDashboard() {
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-3 overflow-hidden">
               <div className="h-10 w-10 shrink-0 flex items-center justify-center bg-white rounded-xl p-1">
-                <img src={bizdriveLogo} alt="Biz Drive CRM Logo" className="h-full w-full object-contain" />
+                <img src={bizdriveLogo} alt="BizDrive CRM logo" className="h-full w-full object-contain" />
               </div>
               {!isSidebarCollapsed && (
                 <div className="animate-fade">
-                  <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">Biz Drive CRM</h1>
+                  <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">BizDrive CRM</h1>
                   <span className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold">{portalTitle}</span>
                 </div>
               )}
@@ -237,10 +238,10 @@ export default function SalesManagerDashboard() {
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 shrink-0 flex items-center justify-center bg-white rounded-xl p-1">
-                <img src={bizdriveLogo} alt="Biz Drive CRM Logo" className="h-full w-full object-contain" />
+                <img src={bizdriveLogo} alt="BizDrive CRM logo" className="h-full w-full object-contain" />
               </div>
               <div>
-                <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">Biz Drive CRM</h1>
+                <h1 className="font-bold text-base leading-tight bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">BizDrive CRM</h1>
                 <span className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold">{portalTitle}</span>
               </div>
             </div>
@@ -309,7 +310,7 @@ export default function SalesManagerDashboard() {
               className="mobile-menu-drawer-toggle h-5 w-5 text-slate-400 lg:hidden cursor-pointer hover:text-white transition"
             />
             <h2 className="text-lg font-bold text-slate-100 capitalize">
-              {activeTab === 'home' ? 'Command Center' : activeTab}
+              {activeTab === 'home' ? 'Command Center' : activeTab === 'calendar' ? activityLabel : activeTab}
             </h2>
           </div>
 
@@ -350,6 +351,7 @@ export default function SalesManagerDashboard() {
 
           {activeTab === 'calendar' && (
             <CalendarTab
+              title={activityLabel}
               meetings={meetings}
               setMeetings={setMeetings}
             />

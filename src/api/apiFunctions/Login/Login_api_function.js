@@ -180,6 +180,15 @@ export const deleteLeadById = async (id) => {
   }
 };
 
+export const deleteMoMById = async (id) => {
+  try {
+    return await apiMethods.delete(`/customerMaster/deleteMoMById/${id}`);
+  } catch (error) {
+    console.error('Delete MOM By ID API Error:', error);
+    throw error;
+  }
+};
+
 export const saveOrUpdateTaskLog = async (payload) => {
   try {
     const res = await apiMethods.post('/TaskLog/saveOrUpdateTaskLog', payload);
@@ -196,6 +205,16 @@ export const getTaskLogs = async () => {
     return res;
   } catch (error) {
     console.error('Get TaskLogs API Error:', error);
+    throw error;
+  }
+};
+
+export const deleteTaskLog = async (id) => {
+  try {
+    const res = await apiMethods.delete(`/TaskLog/deleteTaskLog/${id}`);
+    return res;
+  } catch (error) {
+    console.error('Delete TaskLog API Error:', error);
     throw error;
   }
 };
@@ -226,6 +245,16 @@ export const getCalls = async () => {
     return res;
   } catch (error) {
     console.error('Get Calls API Error:', error);
+    throw error;
+  }
+};
+
+export const deleteCall = async (id) => {
+  try {
+    const res = await apiMethods.delete(`/Call/deleteCall/${id}`);
+    return res;
+  } catch (error) {
+    console.error('Delete Call API Error:', error);
     throw error;
   }
 };
@@ -262,6 +291,16 @@ export const getAllMeetingLogs = async () => {
     return res;
   } catch (error) {
     console.error('Get All Meeting Logs API Error:', error);
+    throw error;
+  }
+};
+
+export const deleteMeetingLog = async (id) => {
+  try {
+    const res = await apiMethods.delete(`${CUSTOMER_MASTER_BASE_URL}/customerMaster/deleteMeetingLog/${id}`);
+    return res;
+  } catch (error) {
+    console.error('Delete Meeting Log API Error:', error);
     throw error;
   }
 };
@@ -697,6 +736,15 @@ export const getAllUsers = async () => {
     }
   }
 };
+export const deleteUserById = async (id) => {
+  try {
+    return await apiMethods.delete(`deleteUserById/${encodeURIComponent(id)}`);
+  } catch (error) {
+    console.error('Delete User Error:', error);
+    throw error;
+  }
+};
+
 // Add this right next to your getActiveOutsiders function
 export const getOutsideUserLocations = async (userId) => {
   try {

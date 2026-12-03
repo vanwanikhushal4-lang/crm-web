@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+[data-download-selecting],
+[data-download-selecting] * {
+  cursor: crosshair !important;
+}
+
+[data-download-selecting] [data-download-highlight] {
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
+}
+
 :root {
   --primary: #3b82f6;
   --primary-hover: #2563eb;

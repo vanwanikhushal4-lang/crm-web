@@ -187,7 +187,7 @@ export default function Login() {
                 <TrendingUp size={44} strokeWidth={3.5} />
               </span>
 
-              {"BIZDRIVE".split("").map((char, index) => {
+              {"BizDrive".split("").map((char, index) => {
                 // Hardcoded playful explosion paths for each letter
                 const scatterPaths = [
                   { x: -140, y: -90, r: -65, c: '#3b82f6' }, // B (Blue)
@@ -227,7 +227,7 @@ export default function Login() {
           </div>
           
           <h1 className="text-3xl font-bold text-white tracking-tight">Welcome Back</h1>
-          <p className="text-slate-400 text-sm mt-3 font-medium">Sign in to your CRM workspace</p>
+          <p className="text-slate-400 text-sm mt-3 font-medium">Sign in to BizDrive CRM</p>
         </div>
 
         <form onSubmit={handleLogin} className="flex flex-col gap-5">

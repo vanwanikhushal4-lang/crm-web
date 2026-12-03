@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { fetchSalesPersonList, fetchInsideSalesList, fetchSalesPersonActivity, fetchMOMDetails, fetchTaskLogs, fetchCalls, fetchCompanies, fetchCustomers, fetchMeetingLogs } from '../../api/Admin/SalespersonApi';
 import { User, Calendar, MapPin, Search, ChevronRight, Activity, Phone, CheckSquare, Users, ChevronLeft, CheckCircle2, Clock } from 'lucide-react';
+import SavedMomDetails from '../../components/common/SavedMomDetails';
+import { buildMeetingActivities, savedMomId } from '../../components/common/meetingActivity';
 
 export default function SalespersonActivity() {
   const [salespersons, setSalespersons] = useState([]);
@@ -19,6 +21,8 @@ export default function SalespersonActivity() {
 
   const [isLoadingUsers, setIsLoadingUsers] = useState(true);
   const [isLoadingActivity, setIsLoadingActivity] = useState(false);
+  const [meetingLoadError, setMeetingLoadError] = useState(false);
+  const activityRequestRef = useRef(0);
   const timelineRef = useRef(null);
 
   const [selectedDateStr, setSelectedDateStr] = useState(() => {
@@ -131,8 +135,10 @@ export default function SalespersonActivity() {
   };
 
   const handleSelectUser = async (user) => {
+    const requestId = ++activityRequestRef.current;
     setSelectedUser(user);
     setIsLoadingActivity(true);
+    setMeetingLoadError(false);
     setUserActivity([]);
     setUserMeetings([]);
     setUserMoms([]);
@@ -140,7 +146,7 @@ export default function SalespersonActivity() {
     setUserCalls([]);
     
     try {
-      const userId = String(user.id || user.userId || user.salesPersonId);
+      const userId = String(user.id || user.userId || user.salesPersonId || user.salespersonId);
       
       const [actRes, momRes, logRes, taskRes, callRes] = await Promise.all([
         fetchSalesPersonActivity(userId).catch(() => null),
@@ -155,15 +161,20 @@ export default function SalespersonActivity() {
         return Array.isArray(d) ? d : [];
       };
 
+      if (requestId !== activityRequestRef.current) return;
       setUserActivity(extract(actRes));
       
       const allMoms = extract(momRes);
       const allLogs = extract(logRes);
       const ownerIdOf = (record) => record.salesmanId || record.salesman_id || record.salesPersonId || record.salespersonId ||
         record.salesManagerId || record.userId || record.user_id || record.createdById || record.createdBy || record.created_by;
-      setUserMoms(allMoms.filter(m => String(ownerIdOf(m)) === userId));
-      const combinedMeetings = [...allMoms, ...allLogs];
-      setUserMeetings(combinedMeetings.filter(m => String(ownerIdOf(m)) === userId));
+      const repMeetings = allLogs.filter(meeting => meeting && String(ownerIdOf(meeting)) === userId);
+      const linkedMomIds = new Set(repMeetings.map(savedMomId).filter(Boolean));
+      setUserMeetings(repMeetings);
+      setUserMoms(allMoms.filter(mom => mom && (
+        String(ownerIdOf(mom)) === userId || linkedMomIds.has(String(mom.id || savedMomId(mom)))
+      )));
+      setMeetingLoadError(!momRes || !logRes);
 
       const allTasks = extract(taskRes);
       setUserTasks(allTasks.filter(t => {
@@ -182,7 +193,7 @@ export default function SalespersonActivity() {
     } catch (error) {
       console.error(error);
     } finally {
-      setIsLoadingActivity(false);
+      if (requestId === activityRequestRef.current) setIsLoadingActivity(false);
     }
   };
 
@@ -249,30 +260,10 @@ export default function SalespersonActivity() {
     return new Date(year, month - 1, day);
   };
 
-  const getMeetingDate = (meeting) => meeting.meetingDate || meeting.meeting_date || meeting.startTime ||
-    meeting.start_time || meeting.scheduledDate || meeting.scheduled_date || meeting.createdDate || meeting.createdAt || meeting.date;
   const getMeetingEndDate = (meeting) => meeting.endTime || meeting.end_time || meeting.meetingEndTime || meeting.meeting_end_time;
   const getTaskDate = (task) => task.dueDate || task.due_date || task.taskDate || task.task_date || task.createdDate || task.createdAt || task.date || task.startTime || task.callTime || task.timestamp;
   const getCallDate = (call) => call.callDate || call.callTime || call.createdDate || call.createdAt || call.date || call.startTime || call.timestamp;
   const getActivityDate = (activity) => activity.date || activity.createdAt || activity.loginTime || activity.login_time || activity.checkInTime;
-
-  const isMeetingCompleted = (meeting) => {
-    const status = String(meeting.status || meeting.meetingStatus || meeting.meeting_status || meeting.momStatus || '').toLowerCase();
-    if (meeting.isCompleted === true || meeting.completed === true || meeting.momCompleted === true ||
-      ['completed', 'complete', 'done', 'closed'].includes(status)) return true;
-
-    const meetingIds = [meeting.meetingId, meeting.meeting_id, meeting.plannedMeetingId, meeting.planned_meeting_id,
-      meeting.meetingLogId, meeting.meeting_log_id, meeting.logId, meeting.id].map(value => String(value || '')).filter(Boolean);
-    const companyName = String(meeting.companyName || meeting.name || meeting.customerName || '').trim().toLowerCase();
-    return userMoms.some(mom => {
-      const momIds = [mom.meetingId, mom.meeting_id, mom.plannedMeetingId, mom.planned_meeting_id,
-        mom.meetingLogId, mom.meeting_log_id, mom.logId].map(value => String(value || '')).filter(Boolean);
-      if (Array.isArray(mom.meetingIds)) momIds.push(...mom.meetingIds.map(String));
-      if (meetingIds.some(id => momIds.includes(id))) return true;
-      const momCompany = String(mom.companyName || mom.customerName || mom.name || '').trim().toLowerCase();
-      return companyName && momCompany === companyName;
-    });
-  };
 
   const formatMeetingTime = (value) => {
     if (!value) return null;
@@ -287,20 +278,22 @@ export default function SalespersonActivity() {
   };
 
   // Filter activities by date
-  const filteredMeetings = useMemo(() => userMeetings.filter(m => getDateStr(getMeetingDate(m)) === selectedDateStr), [userMeetings, selectedDateStr]);
+  const meetingActivities = useMemo(() => buildMeetingActivities(userMeetings, userMoms, []), [userMeetings, userMoms]);
+  const filteredMeetings = useMemo(() => meetingActivities.filter(({ date }) => getDateStr(date) === selectedDateStr), [meetingActivities, selectedDateStr]);
   const filteredTasks = useMemo(() => userTasks.filter(t => getDateStr(getTaskDate(t)) === selectedDateStr), [userTasks, selectedDateStr]);
   const filteredCalls = useMemo(() => userCalls.filter(c => getDateStr(getCallDate(c)) === selectedDateStr), [userCalls, selectedDateStr]);
   const filteredActivity = useMemo(() => userActivity.filter(a => getDateStr(getActivityDate(a)) === selectedDateStr), [userActivity, selectedDateStr]);
 
   const groupedMeetings = useMemo(() => {
     const groups = new Map();
-    filteredMeetings.forEach((meeting, index) => {
+    filteredMeetings.forEach((entry, index) => {
+      const meeting = entry.meeting || entry.moms[0].mom;
       const customerId = meeting.customerId || meeting.customer_id || meeting.customerID || meeting.accountId ||
         meeting.account_id || meeting.idCustomer || meeting.customerMasterId || meeting.customer?.id || meeting.account?.id;
       const companyId = meeting.companyId || meeting.company_id || meeting.company?.id;
       const label = (customerId && customerMap[String(customerId)]) ||
         (companyId && companyMap[String(companyId)]) ||
-        meeting.companyName || meeting.company_name || resolveEntityName(meeting);
+        meeting.companyName || meeting.company_name || meeting.customerName || entry.company;
       const groupKey = customerId
         ? `customer-${customerId}`
         : companyId
@@ -308,7 +301,7 @@ export default function SalespersonActivity() {
         : `name-${String(label).trim().toLowerCase() || index}`;
 
       if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, label, entries: [] });
-      groups.get(groupKey).entries.push(meeting);
+      groups.get(groupKey).entries.push(entry);
     });
     return Array.from(groups.values());
   }, [filteredMeetings, customerMap, companyMap]);
@@ -319,18 +312,25 @@ export default function SalespersonActivity() {
       records.forEach((record) => {
         const date = getDateStr(getDate(record));
         if (!date) return;
-        counts[date] ||= { meetings: 0, tasks: 0, calls: 0, locations: 0 };
+        counts[date] ||= { meetings: 0, moms: 0, tasks: 0, calls: 0, locations: 0 };
         counts[date][type] += 1;
       });
     };
-    addCounts(userMeetings, getMeetingDate, 'meetings');
+    addCounts(meetingActivities, activity => activity.date, 'meetings');
+    addCounts(meetingActivities.filter(activity => activity.moms.length > 0), activity => activity.date, 'moms');
     addCounts(userTasks, getTaskDate, 'tasks');
     addCounts(userCalls, getCallDate, 'calls');
     addCounts(userActivity, getActivityDate, 'locations');
     return counts;
-  }, [userMeetings, userTasks, userCalls, userActivity]);
+  }, [meetingActivities, userTasks, userCalls, userActivity]);
 
   const hasNoActivity = filteredMeetings.length === 0 && filteredTasks.length === 0 && filteredCalls.length === 0 && filteredActivity.length === 0;
+  const today = getDateStr(new Date());
+  const activityDays = Object.keys(activityCountsByDate).filter(day => day <= today).sort();
+  const latestActivityDay = activityDays.at(-1);
+  const latestMeetingDay = activityDays.findLast(day => activityCountsByDate[day].meetings > 0);
+  const latestMomDay = activityDays.findLast(day => activityCountsByDate[day].moms > 0);
+  const meetingShortcutDay = latestMomDay || latestMeetingDay;
 
   const timelineDates = useMemo(() => {
     const dates = [];
@@ -384,10 +384,12 @@ export default function SalespersonActivity() {
             filteredSalespersons.map((user, idx) => {
               const isSelected = selectedUser && (selectedUser.id === user.id);
               return (
-                <div 
+                <button
+                  type="button"
                   key={user.id || idx}
                   onClick={() => handleSelectUser(user)}
-                  className={`p-3.5 rounded-xl cursor-pointer flex items-center justify-between transition-all duration-200 ${
+                  aria-pressed={Boolean(isSelected)}
+                  className={`w-full text-left p-3.5 rounded-xl cursor-pointer flex items-center justify-between transition-all duration-200 ${
                     isSelected 
                       ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/15 border border-blue-500/30' 
                       : 'bg-slate-900/40 text-slate-300 hover:bg-slate-800/60 border border-white/5'
@@ -411,7 +413,7 @@ export default function SalespersonActivity() {
                     </div>
                   </div>
                   <ChevronRight className={`h-4 w-4 shrink-0 ${isSelected ? 'text-white' : 'text-slate-500'}`} />
-                </div>
+                </button>
               );
             })
           )}
@@ -446,7 +448,14 @@ export default function SalespersonActivity() {
               </div>
 
               {/* Date Selector controls */}
-              <div className="flex items-center gap-1 bg-slate-900/80 border border-white/10 rounded-xl p-1">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {meetingShortcutDay && meetingShortcutDay !== selectedDateStr && (
+                  <button type="button" onClick={() => setSelectedDateStr(meetingShortcutDay)}
+                    className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">
+                    {latestMomDay ? 'Latest MOM' : 'Latest meeting'}
+                  </button>
+                )}
+                <div className="flex items-center gap-1 bg-slate-900/80 border border-white/10 rounded-xl p-1">
                 <button 
                   className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition" 
                   onClick={() => adjustDate(-1)}
@@ -456,9 +465,10 @@ export default function SalespersonActivity() {
                 </button>
                 <input 
                   type="date" 
+                  aria-label="Activity date"
                   className="bg-transparent border-none text-slate-200 text-xs font-mono focus:outline-none px-2 cursor-pointer"
                   value={selectedDateStr}
-                  onChange={(e) => setSelectedDateStr(e.target.value)}
+                  onChange={(e) => e.target.value && setSelectedDateStr(e.target.value)}
                 />
                 <button 
                   className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition" 
@@ -467,6 +477,7 @@ export default function SalespersonActivity() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
+                </div>
               </div>
             </div>
 
@@ -516,6 +527,11 @@ export default function SalespersonActivity() {
               </div>
             </div>
 
+            {meetingLoadError && (
+              <p role="status" className="mb-3 rounded-lg border border-amber-500/20 px-3 py-2 text-xs text-amber-200">
+                Some meetings or MOMs could not be loaded. Select the rep again to retry.
+              </p>
+            )}
             {isLoadingActivity ? (
               <div className="flex justify-center items-center py-16 text-slate-400 text-xs">
                 Fetching activity history...
@@ -524,6 +540,12 @@ export default function SalespersonActivity() {
               <div className="bg-slate-900/30 border border-white/5 rounded-2xl p-12 text-center text-slate-500 space-y-2">
                 <Calendar className="h-8 w-8 text-slate-600 mx-auto" />
                 <p className="text-slate-400 text-sm">No recorded activities for {parseLocalDate(selectedDateStr).toLocaleDateString()}.</p>
+                {latestActivityDay && (
+                  <button type="button" onClick={() => setSelectedDateStr(latestActivityDay)}
+                    className="mt-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">
+                    Latest activity · {parseLocalDate(latestActivityDay).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-6">
@@ -545,47 +567,41 @@ export default function SalespersonActivity() {
                               {group.entries.length} {group.entries.length === 1 ? 'entry' : 'entries'}
                             </span>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {group.entries.map((mom, idx) => (
-                        <div key={mom.meetingId || mom.meetingLogId || mom.id || `${group.key}-${idx}`} className="bg-amber-500/10 border-l-4 border-amber-500 p-3.5 rounded-r-xl border-y border-r border-white/5 space-y-2">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-200 text-sm">{resolveEntityName(mom)}</div>
-                              {(mom.contactPersonName || mom.contactPerson || mom.personName) && (
-                                <div className="mt-0.5 text-xs text-slate-400">Contact: {mom.contactPersonName || mom.contactPerson || mom.personName}</div>
-                              )}
-                            </div>
-                            {isMeetingCompleted(mom) ? (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                                <CheckCircle2 className="h-3 w-3" /> Completed
-                              </span>
-                            ) : (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300">
-                                <Clock className="h-3 w-3" /> Pending MOM
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
-                            <span>{formatMeetingTime(getMeetingDate(mom)) || 'Time not set'}{formatMeetingTime(getMeetingEndDate(mom)) ? ` - ${formatMeetingTime(getMeetingEndDate(mom))}` : ''}</span>
-                            {(mom.meetingType || mom.engagement_type || mom.engagementType) && <span>{mom.meetingType || mom.engagement_type || mom.engagementType}</span>}
-                          </div>
-                          {(mom.locationName || mom.location || mom.address) && (
-                            <div className="flex items-start gap-1.5 text-xs text-slate-400">
-                              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-amber-300" />
-                              <span>{mom.locationName || mom.location || mom.address}</span>
-                            </div>
-                          )}
-                          {(mom.momDescription || mom.momDetails || mom.minutesOfMeeting || mom.notes || mom.description) && (
-                            <p className="border-t border-white/5 pt-2 text-xs leading-relaxed text-slate-300">
-                              {mom.momDescription || mom.momDetails || mom.minutesOfMeeting || mom.notes || mom.description}
-                            </p>
-                          )}
-                          {!mom.contactPersonName && !mom.contactPerson && !mom.personName && !mom.locationName && !mom.location && !mom.address && !mom.momDescription && !mom.momDetails && !mom.minutesOfMeeting && !mom.notes && !mom.description && (
-                            <p className="text-xs text-slate-500">No additional meeting details recorded.</p>
-                          )}
-                        </div>
-                            ))}
-                          </div>
+                          {group.entries.map(({ key, meeting, contact, moms, isMomCompleted }) => {
+                            const time = formatMeetingTime(meeting?.startTime || meeting?.start_time || meeting?.meetingDate);
+                            const endTime = meeting && formatMeetingTime(getMeetingEndDate(meeting));
+                            const location = meeting?.locationName || meeting?.location || meeting?.address;
+                            return (
+                              <article key={key} className="rounded-xl border border-slate-700/70 bg-slate-900/55">
+                                <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                                  <div className="min-w-0 space-y-1 text-xs text-slate-300">
+                                    {contact && <p className="font-semibold text-slate-100">{contact}</p>}
+                                    {time && <p className="inline-flex items-center gap-1"><Clock size={13} />{time}{endTime && " – " + endTime}</p>}
+                                    {location && <p className="flex items-start gap-1 break-words"><MapPin size={13} className="shrink-0" />{location}</p>}
+                                    {!meeting && <p>Minutes of meeting</p>}
+                                  </div>
+                                  {isMomCompleted ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-300">
+                                      <CheckCircle2 size={13} aria-hidden="true" /> MOM completed
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-medium text-amber-300">{meetingLoadError ? "MOM status unavailable" : "Pending MOM"}</span>
+                                  )}
+                                </div>
+                                {moms.length > 0 && (
+                                  <details className="border-t border-slate-700/70">
+                                    <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-blue-300 hover:bg-slate-800/50 focus-visible:outline-2 focus-visible:outline-blue-400">
+                                      {moms.length === 1 ? "View MOM" : "View " + moms.length + " MOMs"}
+                                    </summary>
+                                    <SavedMomDetails entries={moms} />
+                                  </details>
+                                )}
+                                {isMomCompleted && !moms.length && (
+                                  <p className="border-t border-slate-700/70 px-4 py-2 text-xs text-slate-400">Saved MOM details are unavailable.</p>
+                                )}
+                              </article>
+                            );
+                          })}
                         </section>
                       ))}
                     </div>

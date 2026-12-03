@@ -964,7 +964,7 @@ export default function DssrTab() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
             {/* Sales Representatives Leaderboard */}
-            <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl p-6 shadow-xl space-y-4">
+            <div data-download-component="Representative Activity Breakdown" className="bg-[#0c1220]/60 border border-white/5 rounded-2xl p-6 shadow-xl space-y-4">
               <div className="flex justify-between items-center border-b border-white/5 pb-3">
                 <div className="flex items-center gap-2">
                   <TrendingUp className="h-5 w-5 text-blue-400" />
