@@ -52,6 +52,7 @@ import { activityDate, buildMeetingActivities, getSavedMomFields } from '../comm
 import SavedMomDetails from '../common/SavedMomDetails';
 
 const VIRTUAL_MEETING_LOCATION = 'Virtual';
+const CALL_DATE_FORMAT = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const emptyMeetingForm = {
   companyName: '',
   contactPersonName: '',
@@ -65,6 +66,13 @@ const padTime = (value) => String(value).padStart(2, '0');
 
 function activityList(response) {
   return [response, response?.data, response?.data?.data, response?.data?.content, response?.content].find(Array.isArray);
+}
+
+function getAttachmentMeetingIds(meeting) {
+  const meetingId = meeting?.meetingId || meeting?.meeting_id || meeting?.plannedMeetingId || meeting?.planned_meeting_id;
+  const meetingLogId = meeting?.meetingLogId || meeting?.meeting_log_id || meeting?.logId || meeting?.log_id ||
+    (!meetingId ? meeting?.id : undefined);
+  return { meetingId, meetingLogId };
 }
 
 function MeetingActivityCard({ activity, onOpen, onDelete, deletingMeetingId, statusUnavailable }) {
@@ -173,6 +181,7 @@ export default function CalendarTab({ title = 'Activity' }) {
 
   const scrollContainerRef = useRef(null);
   const latestLoad = useRef(0);
+  const latestAttachmentLoad = useRef(0);
   const callImportInputRef = useRef(null);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -250,6 +259,7 @@ export default function CalendarTab({ title = 'Activity' }) {
   const [deletingMeetingId, setDeletingMeetingId] = useState(null);
   const [deletingCallId, setDeletingCallId] = useState(null);
   const [calls, setCalls] = useState([]);
+  const [callDateScope, setCallDateScope] = useState('day');
   const [isImportingCalls, setIsImportingCalls] = useState(false);
   const [isExportingCalls, setIsExportingCalls] = useState(false);
   const [callImportStatus, setCallImportStatus] = useState(null);
@@ -265,6 +275,7 @@ export default function CalendarTab({ title = 'Activity' }) {
   
   // Attachments state
   const [attachments, setAttachments] = useState([]);
+  const [attachmentStatus, setAttachmentStatus] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
 
   // Autocomplete & autocomplete lists
@@ -342,6 +353,10 @@ export default function CalendarTab({ title = 'Activity' }) {
     () => buildMeetingActivities(meetings, currentUserMoms, customers),
     [meetings, currentUserMoms, customers],
   );
+  const datedCalls = useMemo(() => calls.filter(Boolean).map(call => ({
+    call,
+    date: getCallDateObject(call),
+  })), [calls]);
   const selectedActivity = meetingActivities.find(activity => activity.meeting && activity.meeting === selectedMeeting);
   const latestActivityDate = useMemo(() => {
     const today = new Date();
@@ -349,11 +364,11 @@ export default function CalendarTab({ title = 'Activity' }) {
     const dates = [
       ...meetingActivities.map(({ date }) => date),
       ...tasks.map(task => activityDate(task.dueDate)),
-      ...calls.map(getCallDateObject),
+      ...datedCalls.map(({ date }) => date),
     ];
     return dates.reduce((latest, date) =>
       date && date <= today && (!latest || date > latest) ? date : latest, null);
-  }, [meetingActivities, tasks, calls]);
+  }, [meetingActivities, tasks, datedCalls]);
 
   // Fetch initial master lists from backend API
   const fetchData = async () => {
@@ -445,31 +460,39 @@ export default function CalendarTab({ title = 'Activity' }) {
 
   const openMeetingActions = (meeting) => {
     setSelectedMeeting(meeting);
+    setAttachments([]);
+    setAttachmentStatus(null);
     fetchAttachments(meeting);
     setShowActionOverlay(true);
   };
 
+  const closeMeetingActions = () => {
+    latestAttachmentLoad.current += 1;
+    setShowActionOverlay(false);
+    setSelectedMeeting(null);
+    setAttachments([]);
+    setAttachmentStatus(null);
+    setMomNotes('');
+    setShowMomForm(false);
+  };
+
   // Fetch attachments when a meeting is selected
   const fetchAttachments = async (meeting) => {
-    if (!meeting) return;
+    const loadId = ++latestAttachmentLoad.current;
+    const { meetingId, meetingLogId } = getAttachmentMeetingIds(meeting);
     try {
       let attachmentRes;
-      if (meeting.meetingLogId || meeting.id) {
-        attachmentRes = await getAttachmentForMeetingLog(meeting.meetingLogId || meeting.id);
-      } else if (meeting.meetingId) {
-        attachmentRes = await getAttachmentForMeeting(meeting.meetingId);
+      if (meetingLogId) {
+        attachmentRes = await getAttachmentForMeetingLog(meetingLogId);
+      } else if (meetingId) {
+        attachmentRes = await getAttachmentForMeeting(meetingId);
       }
-
-      if (attachmentRes && Array.isArray(attachmentRes.data)) {
-        setAttachments(attachmentRes.data);
-      } else if (attachmentRes && Array.isArray(attachmentRes)) {
-        setAttachments(attachmentRes);
-      } else {
-        setAttachments([]);
+      if (loadId === latestAttachmentLoad.current) {
+        setAttachments(activityList(attachmentRes) ?? []);
       }
     } catch (err) {
       console.error('Error loading attachments:', err);
-      setAttachments([]);
+      if (loadId === latestAttachmentLoad.current) setAttachments([]);
     }
   };
 
@@ -798,6 +821,10 @@ export default function CalendarTab({ title = 'Activity' }) {
         errors: errorMessages
       });
       await fetchData();
+      if (successCount > 0 || failedCount === 0) {
+        setCallDateScope('all');
+        setCollapseCalls(false);
+      }
     } catch (error) {
       const backendData = error?.response?.data;
       const backendMessage = typeof backendData === 'string'
@@ -954,18 +981,25 @@ export default function CalendarTab({ title = 'Activity' }) {
 
   // Upload meeting attachment
   const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
+    const file = e.currentTarget.files?.[0];
     if (!file) return;
+    e.currentTarget.value = '';
 
+    const loadId = latestAttachmentLoad.current;
+    setAttachmentStatus(null);
     setIsUploading(true);
     try {
-      const meetingId = selectedMeeting?.meetingId || '';
-      const meetingLogId = selectedMeeting?.meetingLogId || selectedMeeting?.id || '';
-      await uploadMeetingAttachment({ file, meetingId, meetingLogId });
-      alert('Attachment uploaded successfully!');
-      fetchAttachments(selectedMeeting);
+      await uploadMeetingAttachment({ file, ...getAttachmentMeetingIds(selectedMeeting) });
+      if (loadId === latestAttachmentLoad.current) {
+        setAttachmentStatus({ type: 'success', message: 'Attachment uploaded.' });
+        await fetchAttachments(selectedMeeting);
+      }
     } catch (err) {
-      alert('Upload failed: ' + err.message);
+      if (loadId === latestAttachmentLoad.current) {
+        const details = err?.response?.data;
+        const message = typeof details === 'string' ? details : details?.message || details?.error;
+        setAttachmentStatus({ type: 'error', message: message || err.message || 'Could not upload the attachment.' });
+      }
     } finally {
       setIsUploading(false);
     }
@@ -1043,10 +1077,8 @@ export default function CalendarTab({ title = 'Activity' }) {
 
       await saveMoMDetailsOfCustomer(payload);
       alert('MOM Details submitted successfully!');
-      setMomNotes('');
       setGeoLocation('Location unavailable');
-      setShowMomForm(false);
-      setShowActionOverlay(false);
+      closeMeetingActions();
       fetchData(); // Refresh data to display the update
     } catch (error) {
       alert('MOM Submission failed: ' + (error?.response?.data?.message || error.message));
@@ -1137,10 +1169,10 @@ export default function CalendarTab({ title = 'Activity' }) {
     );
   };
 
-  const meetingQuery = searchQuery.trim().toLowerCase();
+  const activityQuery = searchQuery.trim().toLowerCase();
   const matchingMeetingActivities = meetingActivities.filter(({ company, contact, moms }) =>
     [company, contact, ...moms.flatMap(({ mom }) => Object.values(getSavedMomFields(mom)))]
-      .some(value => String(value ?? '').toLowerCase().includes(meetingQuery))
+      .some(value => String(value ?? '').toLowerCase().includes(activityQuery))
   );
   const displayMeetings = matchingMeetingActivities.filter(activity =>
     activity.date && isSameDay(activity.date, selectedDate)
@@ -1158,20 +1190,6 @@ export default function CalendarTab({ title = 'Activity' }) {
     });
   };
 
-  const getDailyCalls = () => {
-    return calls.filter((c) => {
-      const matchSearch =
-        searchQuery === '' ||
-        (c.notes && c.notes.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (c.subject && c.subject.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (c.callResult && c.callResult.toLowerCase().includes(searchQuery.toLowerCase()));
-
-      // Use the call's explicit date/time first so yesterday's log stays on yesterday.
-      const dateObj = getCallDateObject(c);
-      return dateObj && isSameDay(dateObj, selectedDate) && matchSearch;
-    });
-  };
-
   // Counter badge helper for day strip
   const getDayActivitiesCount = (dateVal) => {
     const mCount = meetingActivities.filter(activity => activity.date && isSameDay(activity.date, dateVal)).length;
@@ -1181,16 +1199,20 @@ export default function CalendarTab({ title = 'Activity' }) {
       return d && isSameDay(d, dateVal);
     }).length;
 
-    const cCount = calls.filter((c) => {
-      const d = getCallDateObject(c);
-      return d && isSameDay(d, dateVal);
-    }).length;
+    const cCount = datedCalls.filter(({ date }) => date && isSameDay(date, dateVal)).length;
 
     return mCount + tCount + cCount;
   };
 
   const displayTasks = getDailyTasks();
-  const displayCalls = getDailyCalls();
+  const displayCalls = datedCalls.filter(({ call, date }) =>
+    (callDateScope === 'all' || (date && isSameDay(date, selectedDate))) &&
+    [call.notes, call.subject, call.callResult]
+      .some(value => String(value ?? '').toLowerCase().includes(activityQuery))
+  );
+  if (callDateScope === 'all') {
+    displayCalls.sort((a, b) => (b.date?.getTime() ?? -Infinity) - (a.date?.getTime() ?? -Infinity));
+  }
 
   return (
     <div className="space-y-6 text-slate-100 relative z-20 animate-fade">
@@ -1590,20 +1612,38 @@ export default function CalendarTab({ title = 'Activity' }) {
 
         {/* SECTION 3: CALLS */}
         {(filterType === 'All' || filterType === 'Calls') && (
-          <div className="bg-[#0b1628]/40 border border-white/5 rounded-2xl overflow-hidden shadow">
+          <section aria-labelledby="activity-calls-heading" className="bg-[#0b1628]/40 border border-white/5 rounded-2xl overflow-hidden shadow">
             
             {/* Header section */}
-            <div className="w-full flex justify-between items-center px-5 py-4 bg-slate-900/30 border-b border-white/5">
-              <div className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-purple-400" />
-                <h3 className="text-sm font-bold text-slate-200 uppercase tracking-widest">
-                  Calls
-                </h3>
-                <span className="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full font-mono font-bold">
-                  {displayCalls.length}
-                </span>
+            <div className="w-full flex flex-wrap justify-between items-center gap-3 px-5 py-4 bg-slate-900/30 border-b border-white/5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-purple-400" />
+                  <h3 id="activity-calls-heading" className="text-sm font-bold text-slate-200 uppercase tracking-widest">
+                    Calls
+                  </h3>
+                  <span role="status" className="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full font-mono font-bold">
+                    <span className="sr-only">Calls shown </span>
+                    {displayCalls.length}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">
+                  {callDateScope === 'day' ? CALL_DATE_FORMAT.format(selectedDate) : 'All dates'} · {datedCalls.length} total calls
+                </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Call date range"
+                  value={callDateScope}
+                  onChange={event => {
+                    setCallDateScope(event.target.value);
+                    setCollapseCalls(false);
+                  }}
+                  className="rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-xs font-medium text-slate-200 focus-visible:outline-2 focus-visible:outline-purple-400"
+                >
+                  <option value="day">Selected day</option>
+                  <option value="all">All dates</option>
+                </select>
                 <input
                   ref={callImportInputRef}
                   type="file"
@@ -1687,7 +1727,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5 text-xs">
-                      {displayCalls.map((call) => (
+                      {displayCalls.map(({ call, date }) => (
                         <tr
                           key={call.id || call.callId}
                           className="hover:bg-slate-900/60 transition group"
@@ -1697,6 +1737,9 @@ export default function CalendarTab({ title = 'Activity' }) {
                             <div className="flex flex-col gap-0.5">
                               <span className="font-bold text-slate-100 text-sm group-hover:text-purple-400 transition">
                                 {call.subject || 'Call Outcome Log'}
+                              </span>
+                              <span className="text-[11px] text-slate-400">
+                                {date ? CALL_DATE_FORMAT.format(date) : 'Date unavailable'}
                               </span>
                               {call.notes && (
                                 <span className="text-[11px] text-slate-400 italic">
@@ -1760,7 +1803,10 @@ export default function CalendarTab({ title = 'Activity' }) {
                   </table>
                 ) : (
                   <div className="p-6 border-t border-white/5 flex flex-col items-center justify-center gap-3 text-center bg-slate-950/20">
-                    <p className="text-xs text-slate-500 font-medium">No calls logged for this day</p>
+                    <p className="text-xs text-slate-400 font-medium">
+                      {isLoading ? 'Loading calls…' : activityQuery ? 'No calls match your search.' :
+                        callDateScope === 'day' ? 'No calls logged for this day.' : 'No calls logged yet.'}
+                    </p>
                     <button
                       onClick={() => setShowCallModal(true)}
                       className="px-4 py-2 bg-purple-600/10 hover:bg-purple-600 border border-purple-500/20 hover:border-purple-500 text-purple-400 hover:text-white rounded-xl text-xs font-bold transition flex items-center gap-1"
@@ -1772,7 +1818,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                 )}
               </div>
             )}
-          </div>
+          </section>
         )}
 
       </div>
@@ -2382,15 +2428,7 @@ export default function CalendarTab({ title = 'Activity' }) {
       {/* OVERLAY: MEETING CORE ACTIONS OVERLAY */}
       {showActionOverlay && selectedMeeting && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setShowActionOverlay(false);
-              setSelectedMeeting(null);
-              setAttachments([]);
-              setMomNotes('');
-              setShowMomForm(false);
-            }
-          }}
+          onClick={e => { if (e.target === e.currentTarget) closeMeetingActions(); }}
           className="fixed inset-0 z-50 bg-[#070b13]/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
         >
           <div
@@ -2408,13 +2446,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                 </p>
               </div>
               <button
-                onClick={() => {
-                  setShowActionOverlay(false);
-                  setSelectedMeeting(null);
-                  setAttachments([]);
-                  setMomNotes('');
-                  setShowMomForm(false);
-                }}
+                onClick={closeMeetingActions}
                 className="text-slate-400 hover:text-white"
               >
                 <X className="h-5 w-5" />
@@ -2449,10 +2481,17 @@ export default function CalendarTab({ title = 'Activity' }) {
                 {/* Upload Trigger Input wrapper */}
                 <label className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11px] font-semibold cursor-pointer shadow-md transition flex items-center gap-1">
                   {isUploading ? <Loader className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                  Attach File
+                  {isUploading ? 'Uploading…' : 'Attach File'}
                   <input type="file" onChange={handleFileUpload} className="hidden" disabled={isUploading} />
                 </label>
               </div>
+
+              {attachmentStatus && (
+                <p role={attachmentStatus.type === 'error' ? 'alert' : 'status'}
+                  className={`text-xs ${attachmentStatus.type === 'error' ? 'text-rose-300' : 'text-emerald-300'}`}>
+                  {attachmentStatus.message}
+                </p>
+              )}
 
               {/* List files */}
               <div className="space-y-2 max-h-32 overflow-y-auto">
@@ -2729,16 +2768,12 @@ export default function CalendarTab({ title = 'Activity' }) {
   );
 }
 
-// Call date parser
-const getCallDateObject = (call) => {
-  const rawDate = call?.callDate || call?.callTime || call?.createdDate || call?.createdAt || call?.date || call?.timestamp || call?.dueDate;
-  if (!rawDate) return null;
-
-  if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
-    const [year, month, day] = rawDate.split('-').map(Number);
-    return new Date(year, month - 1, day);
+function getCallDateObject(call) {
+  for (const value of [call.callDate, call.call_date, call.callStartTime, call.call_start_time,
+    call.callTime, call.call_time, call.date, call.startTime, call.createdDate, call.createdAt,
+    call.created_at, call.timestamp, call.dueDate]) {
+    const date = activityDate(value);
+    if (date) return date;
   }
-
-  const dateObj = new Date(rawDate);
-  return isNaN(dateObj.getTime()) ? null : dateObj;
-};
+  return null;
+}
