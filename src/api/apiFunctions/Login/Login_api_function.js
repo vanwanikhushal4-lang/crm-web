@@ -356,11 +356,14 @@ export const uploadCustomersExcel = async (formData) => {
 };
 
 export const uploadMeetingAttachment = async ({ file, meetingId, meetingLogId }) => {
+  const hasMeeting = meetingId != null && meetingId !== '';
+  const hasMeetingLog = meetingLogId != null && meetingLogId !== '';
+  if (!hasMeeting && !hasMeetingLog) throw new Error('This meeting has no saved ID for attachments.');
   try {
     const formData = new FormData();
     formData.append('file', file);
-    if (meetingId != null && meetingId !== '') formData.append('meetingId', String(meetingId));
-    if (meetingLogId != null && meetingLogId !== '') formData.append('meetingLogId', String(meetingLogId));
+    if (hasMeeting) formData.append('meetingId', String(meetingId));
+    if (hasMeetingLog) formData.append('meetingLogId', String(meetingLogId));
     const res = await apiMethods.post('/attachments/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       transformRequest: (data) => data,
