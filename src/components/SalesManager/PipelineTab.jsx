@@ -201,7 +201,6 @@ export default function PipelineTab() {
   const [pipelineType, setPipelineType] = useState('meeting'); // meeting, lead
   const [viewMode, setViewMode] = useState('table'); // board, list, table
   const [isLoading, setIsLoading] = useState(false);
-  const [animateGraph, setAnimateGraph] = useState(false);
 
   // Filter and search states
   const [searchQuery, setSearchQuery] = useState('');
@@ -407,16 +406,6 @@ export default function PipelineTab() {
 
   // Expanded cards tracker for List View
   const [expandedCards, setExpandedCards] = useState({});
-
-  // Animate distribution graph after loading
-  useEffect(() => {
-    if (!isLoading) {
-      const timer = setTimeout(() => setAnimateGraph(true), 150);
-      return () => clearTimeout(timer);
-    } else {
-      setAnimateGraph(false);
-    }
-  }, [isLoading]);
 
   // Format date helper
   const getFormattedDate = () => {
@@ -1239,22 +1228,22 @@ export default function PipelineTab() {
   };
 
   return (
-    <div className="space-y-6 text-slate-100 relative z-20 animate-fade">
+    <div className="space-y-6 text-slate-100 relative z-20">
       
       {/* HEADER & DYNAMIC DATE */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0b1628]/60 border border-white/5 p-5 rounded-2xl shadow-lg">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 bg-[#0b1628]/60 border border-white/5 p-5 rounded-xl shadow-lg">
         <div>
-          <h1 className="text-xl font-bold bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent flex items-center gap-2">
+          <h1 className="text-2xl font-medium bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent flex items-center gap-3">
             <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span>
             Pipeline Dashboard
           </h1>
-          <p className="text-xs text-slate-400 font-mono mt-0.5">{getFormattedDate()}</p>
+          <p className="text-sm text-slate-400 font-mono mt-1">{getFormattedDate()}</p>
         </div>
 
         {/* Header Actions */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Date Filter Dropdown */}
-          <div className="flex items-center gap-2 bg-slate-900/60 border border-white/5 px-3 py-2 rounded-xl text-xs shrink-0">
+          <div className="flex items-center gap-2 bg-slate-900/60 border border-white/5 px-3 py-2 rounded-lg text-xs shrink-0">
             <Calendar className="h-4 w-4 text-blue-400" />
             <select
               value={dateFilterRange}
@@ -1272,7 +1261,7 @@ export default function PipelineTab() {
 
           <button
             onClick={handleExportCSV}
-            className="px-4 py-2 bg-slate-900/60 border border-white/5 hover:border-blue-500/20 text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow"
+            className="px-3 py-2 bg-slate-900/60 border border-white/5 hover:border-blue-500/20 text-slate-300 hover:text-white rounded-lg text-xs font-medium flex items-center gap-2 transition-colors duration-150 shadow"
             title="Export filtered CSV"
           >
             <Download className="h-4 w-4" />
@@ -1281,7 +1270,7 @@ export default function PipelineTab() {
 
           <button
             onClick={() => setShowImportExcelModal(true)}
-            className="px-4 py-2 bg-emerald-950/60 border border-emerald-500/30 hover:border-emerald-500/60 text-emerald-300 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow"
+            className="px-3 py-2 bg-emerald-950/60 border border-emerald-500/30 hover:border-emerald-500/60 text-emerald-300 hover:text-white rounded-lg text-xs font-medium flex items-center gap-2 transition-colors duration-150 shadow"
             title="Import Leads from Excel file"
           >
             <Upload className="h-4 w-4" />
@@ -1290,7 +1279,7 @@ export default function PipelineTab() {
           
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-lg"
+            className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium flex items-center gap-2 transition-colors duration-150 shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
           >
             <Plus className="h-4 w-4" />
             Add Lead
@@ -1303,72 +1292,70 @@ export default function PipelineTab() {
       {/* PIPELINE METRICS & ANALYTICS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Metric 1 */}
-        <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl p-5 hover:border-blue-500/20 transition duration-300">
-          <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Active Pipeline</span>
-          <h3 className="text-2xl font-extrabold text-white mt-2 font-mono">
+        <div className="bg-[#0c1220]/60 border border-white/5 rounded-xl p-4 hover:border-blue-500/20 transition-colors duration-150">
+          <span className="text-slate-400 text-xs font-medium">Active pipeline</span>
+          <h3 className="text-2xl font-medium text-white mt-2 font-mono tabular-nums">
             <RunningNumber value={metrics.activePipelineVal} formatter={formatCr} />
           </h3>
-          <p className="text-[10px] text-slate-500 mt-1 font-medium">Excluding won & lost deals</p>
+          <p className="text-xs text-slate-500 mt-1">Excluding won &amp; lost deals</p>
         </div>
 
         {/* Metric 2 */}
-        <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl p-5 hover:border-indigo-500/20 transition duration-300">
-          <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Total Leads</span>
-          <h3 className="text-2xl font-extrabold text-white mt-2 font-mono">
+        <div className="bg-[#0c1220]/60 border border-white/5 rounded-xl p-4 hover:border-indigo-500/20 transition-colors duration-150">
+          <span className="text-slate-400 text-xs font-medium">Total leads</span>
+          <h3 className="text-2xl font-medium text-white mt-2 font-mono tabular-nums">
             <RunningNumber value={metrics.totalOpportunities} />
           </h3>
-          <p className="text-[10px] text-slate-500 mt-1 font-medium">Opportunities registered</p>
+          <p className="text-xs text-slate-500 mt-1">Opportunities registered</p>
         </div>
 
         {/* Metric 3 */}
-        <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl p-5 hover:border-emerald-500/20 transition duration-300">
-          <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Revenue Won</span>
-          <h3 className="text-2xl font-extrabold text-white mt-2 font-mono">
+        <div className="bg-[#0c1220]/60 border border-white/5 rounded-xl p-4 hover:border-emerald-500/20 transition-colors duration-150">
+          <span className="text-slate-400 text-xs font-medium">Revenue won</span>
+          <h3 className="text-2xl font-medium text-white mt-2 font-mono tabular-nums">
             <RunningNumber value={metrics.revenueWon} formatter={formatCr} />
           </h3>
-          <p className="text-[10px] text-emerald-400 mt-1 font-medium">Won deal budgets</p>
+          <p className="text-xs text-emerald-400 mt-1">Won deal budgets</p>
         </div>
 
         {/* Metric 4 */}
-        <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl p-5 hover:border-purple-500/20 transition duration-300">
-          <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Win Rate</span>
-          <h3 className="text-2xl font-extrabold text-white mt-2 font-mono">
+        <div className="bg-[#0c1220]/60 border border-white/5 rounded-xl p-4 hover:border-purple-500/20 transition-colors duration-150">
+          <span className="text-slate-400 text-xs font-medium">Win rate</span>
+          <h3 className="text-2xl font-medium text-white mt-2 font-mono tabular-nums">
             <RunningNumber value={metrics.winRate} />%
           </h3>
-          <p className="text-[10px] text-slate-500 mt-1 font-medium">Won / Closed ratios</p>
+          <p className="text-xs text-slate-500 mt-1">Won / closed deals</p>
         </div>
       </div>
 
       {/* Segment Distribution Progress bar */}
-      <div className="bg-[#0c1220]/40 border border-white/5 rounded-2xl p-5 space-y-4 shadow overflow-hidden relative group">
-        <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block flex items-center gap-2">
+      <div className="bg-[#0c1220]/40 border border-white/5 rounded-xl p-5 space-y-4 shadow overflow-hidden">
+        <span className="text-sm font-medium text-slate-300 block flex items-center gap-3">
           Pipeline Distribution
-          <div className="h-px bg-slate-800 flex-1 ml-2"></div>
+          <div className="h-px bg-slate-800 flex-1"></div>
         </span>
         
         {/* Stacked segmented bar */}
-        <div className="h-4 w-full bg-slate-900/80 rounded-full overflow-hidden flex shadow-inner p-0.5 gap-0.5">
+        <div className="h-3 w-full bg-slate-900/80 rounded-sm overflow-hidden flex gap-1">
           {distribution.map((seg, idx) => {
             const colors = [
-              'bg-gradient-to-r from-blue-600 to-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.3)]', 
-              'bg-gradient-to-r from-emerald-600 to-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.3)]', 
-              'bg-gradient-to-r from-amber-600 to-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.3)]', 
-              'bg-gradient-to-r from-indigo-600 to-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.3)]', 
-              'bg-gradient-to-r from-purple-600 to-purple-400 shadow-[0_0_10px_rgba(168,85,247,0.3)]', 
+              'bg-gradient-to-r from-blue-600 to-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.3)]',
+              'bg-gradient-to-r from-emerald-600 to-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.3)]',
+              'bg-gradient-to-r from-amber-600 to-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.3)]',
+              'bg-gradient-to-r from-indigo-600 to-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.3)]',
+              'bg-gradient-to-r from-purple-600 to-purple-400 shadow-[0_0_10px_rgba(168,85,247,0.3)]',
               'bg-gradient-to-r from-rose-600 to-rose-400 shadow-[0_0_10px_rgba(225,29,72,0.3)]'
             ];
-            
             return (
               <div
-                key={idx}
-                style={{ 
-                  width: animateGraph ? `${seg.percent}%` : '0%',
-                  transition: `width 1.5s cubic-bezier(0.34, 1.56, 0.64, 1) ${idx * 0.15}s` 
+                key={seg.stage}
+                style={{
+                  width: `${seg.percent}%`
                 }}
-                className={`${colors[idx % colors.length]} h-full rounded-full transition-all duration-300 hover:scale-y-125 hover:brightness-125 hover:z-10 relative cursor-pointer group/segment`}
+                className={`${colors[idx % colors.length]} h-full rounded-sm relative group/segment`}
               >
                 {/* Tooltip on hover */}
-                <div className="absolute opacity-0 group-hover/segment:opacity-100 bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-800 text-white text-[10px] px-2 py-1 rounded-md whitespace-nowrap pointer-events-none transition-all duration-300 transform translate-y-2 group-hover/segment:translate-y-0 z-20 shadow-xl border border-white/10">
+                <div className="absolute opacity-0 group-hover/segment:opacity-100 bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-800 text-white text-xs px-2 py-1 rounded-md whitespace-nowrap pointer-events-none transition-opacity duration-150 z-20 shadow-xl border border-white/10">
                   {seg.stage}: {seg.count} ({seg.percent}%)
                 </div>
               </div>
@@ -1377,20 +1364,14 @@ export default function PipelineTab() {
         </div>
 
         {/* Distribution Legend labels */}
-        <div className="flex flex-wrap gap-x-4 gap-y-3 text-[11px] text-slate-300 pt-1">
+        <div className="flex flex-wrap gap-x-5 gap-y-3 text-xs text-slate-300 pt-1">
           {distribution.map((seg, idx) => {
-            const borderColors = ['border-blue-500', 'border-emerald-500', 'border-amber-500', 'border-indigo-500', 'border-purple-500', 'border-rose-500'];
             return (
               <span 
-                key={idx} 
-                className="flex items-center gap-2 font-semibold hover:text-white transition-all cursor-default"
-                style={{ 
-                  opacity: animateGraph ? 1 : 0, 
-                  transform: animateGraph ? 'translateY(0)' : 'translateY(10px)',
-                  transition: `all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) ${0.5 + idx * 0.1}s` 
-                }}
+                key={seg.stage}
+                className="flex items-center gap-2 font-medium"
               >
-                <span className={`h-2.5 w-2.5 rounded-full border-2 ${borderColors[idx % borderColors.length]} shadow-[0_0_5px_currentColor]`}></span>
+                <span className={`h-2 w-2 rounded-full border-2 ${['border-blue-500', 'border-emerald-500', 'border-amber-500', 'border-indigo-500', 'border-purple-500', 'border-rose-500'][idx % 6]} shadow-[0_0_5px_currentColor]`}></span>
                 {seg.stage} <span className="text-slate-500 bg-slate-800 px-1.5 py-0.5 rounded-md text-[9px] font-bold">{seg.count}</span>
               </span>
             );
@@ -1399,7 +1380,7 @@ export default function PipelineTab() {
       </div>
 
       {/* CONTROLS: SEARCH, COUNT & FILTERS BAR */}
-      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between border-b border-white/5 pb-4">
+      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between border-b border-white/10 pb-4">
         
         <div className="flex items-center gap-3 flex-1 max-w-xl">
           {/* Text query input */}
@@ -1410,14 +1391,14 @@ export default function PipelineTab() {
               placeholder="Search company, contact, products, city..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900/60 border border-white/5 text-sm text-slate-100 focus:outline-none focus:border-blue-500/50"
+              className="w-full pl-10 pr-4 py-2 rounded-lg bg-slate-900/60 border border-white/5 text-sm text-slate-100 focus:outline-none focus:border-blue-500/50 focus-visible:ring-2 focus-visible:ring-blue-400/30"
             />
           </div>
 
           {/* Lead Count Badge */}
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900/60 border border-white/5 shrink-0 select-none">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-900/60 border border-white/5 shrink-0 select-none">
             <span className="text-xs font-semibold text-slate-400">Total Leads:</span>
-            <span className="text-xs font-bold text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-md border border-blue-500/20">
+            <span className="text-xs font-bold text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-md border border-blue-500/20 tabular-nums">
               {filteredRows.length}
             </span>
           </div>
@@ -1426,8 +1407,8 @@ export default function PipelineTab() {
         {/* Stage & Priority Dropdown Filters */}
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {/* Stage Filter */}
-          <div className="flex items-center gap-2 bg-slate-900/60 border border-white/5 px-3.5 py-2 rounded-xl text-xs">
-            <Filter className="h-3.5 w-3.5 text-blue-400" />
+          <div className="flex items-center gap-2 bg-slate-900/60 border border-white/5 px-3 py-2 rounded-lg text-xs">
+            <Filter className="h-4 w-4 text-blue-400" />
             <span className="text-slate-400 font-medium">Stage:</span>
             <select
               value={selectedStage}
@@ -1443,8 +1424,8 @@ export default function PipelineTab() {
           </div>
 
           {/* Priority Filter */}
-          <div className="flex items-center gap-2 bg-slate-900/60 border border-white/5 px-3.5 py-2 rounded-xl text-xs">
-            <Filter className="h-3.5 w-3.5 text-amber-400" />
+          <div className="flex items-center gap-2 bg-slate-900/60 border border-white/5 px-3 py-2 rounded-lg text-xs">
+            <Filter className="h-4 w-4 text-amber-400" />
             <span className="text-slate-400 font-medium">Priority:</span>
             <select
               value={selectedPriority}
@@ -1467,7 +1448,7 @@ export default function PipelineTab() {
           <button
             key={stage}
             onClick={() => setSelectedStage(stage)}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-all ${
+            className={`px-3 py-2 rounded-lg text-xs font-medium shrink-0 transition-colors duration-150 ${
               selectedStage === stage
                 ? 'bg-blue-600 text-white shadow shadow-blue-500/20'
                 : 'bg-slate-900/40 text-slate-400 hover:text-slate-200 border border-white/5'
@@ -1553,12 +1534,13 @@ export default function PipelineTab() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-white/5 bg-slate-900/40 text-[11px] text-slate-400 font-bold uppercase tracking-wider">
-                  <th className="py-4 px-5">Company / Client
+                <tr className="border-b border-white/5 bg-slate-900/40 text-xs text-slate-400 font-medium">
+                  <th className="py-3 px-4">Company / client
                     <button
                       onClick={handleCompanySort}
-                      className="ml-2 text-slate-400 hover:text-white transition-all"
+                      className="ml-2 rounded text-slate-400 hover:text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50"
                       title="Sort A-Z / Z-A"
+                      aria-label="Sort by company name"
                     >
                       {advancedFilters.sortField === 'companyName' && advancedFilters.sortDirection === 'asc' ? (
                         <ChevronUp className="h-4 w-4" />
@@ -1567,63 +1549,63 @@ export default function PipelineTab() {
                       )}
                     </button>
                   </th>
-                  <th className="py-4 px-5">Contact Person</th>
-                  <th className="py-4 px-5">Designation</th>
-                  <th className="py-4 px-5">Stage</th>
-                  <th className="py-4 px-5">Deal Value</th>
-                  <th className="py-4 px-5">Close Date</th>
-                  <th className="py-4 px-5">Priority</th>
-                  <th className="py-4 px-5 text-right">Actions</th>
+                  <th className="py-3 px-4">Contact person</th>
+                  <th className="py-3 px-4">Designation</th>
+                  <th className="py-3 px-4">Stage</th>
+                  <th className="py-3 px-4">Deal value</th>
+                  <th className="py-3 px-4">Close date</th>
+                  <th className="py-3 px-4">Priority</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-xs text-slate-300">
                 {filteredRows.map((lead) => (
-                  <tr key={lead.id} className="hover:bg-slate-900/30 transition">
-                    <td className="py-4 px-5">
+                  <tr key={lead.id} className="hover:bg-slate-900/30 transition-colors duration-150">
+                    <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
                         {lead.isHighRisk && (
                           <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0" title="High Risk - Action Overdue" />
                         )}
-                        <span className="font-bold text-slate-100">{lead.company}</span>
+                        <span className="font-medium text-slate-100">{lead.company}</span>
                       </div>
                     </td>
-                    <td className="py-4 px-5">{lead.contactName}</td>
-                    <td className="py-4 px-5">{lead.designation || 'TBD'}</td>
-                    <td className="py-4 px-5">
-                      <span className="bg-slate-800 text-slate-300 px-2 py-0.5 rounded uppercase text-[9px] font-bold">
-                        {lead.stage.replace('_', ' ')}
+                    <td className="py-3 px-4">{lead.contactName}</td>
+                    <td className="py-3 px-4">{lead.designation || 'TBD'}</td>
+                    <td className="py-3 px-4">
+                      <span className="bg-slate-800 text-slate-300 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap capitalize">
+                        {lead.stage.replace(/_/g, ' ').toLowerCase()}
                       </span>
                     </td>
-                    <td className="py-4 px-5 font-mono font-bold text-emerald-400">
+                    <td className="py-3 px-4 font-mono font-medium text-emerald-400 tabular-nums">
                       {formatCr(lead.dealValueNumeric)}
                     </td>
-                    <td className="py-4 px-5 font-mono text-slate-400">
+                    <td className="py-3 px-4 font-mono text-slate-400 tabular-nums">
                       {lead.expectedCloseDate || 'TBD'}
                     </td>
-                    <td className="py-4 px-5">
-                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded ${
+                    <td className="py-3 px-4">
+                      <span className={`text-xs font-medium px-2 py-1 rounded-md border ${
                         lead.priority === 'HIGH' || lead.priority === 'HOT'
-                          ? 'bg-red-500/10 text-red-400 border border-red-500/15'
+                          ? 'bg-red-500/10 text-red-400 border-red-500/15'
                           : lead.priority === 'MEDIUM' || lead.priority === 'WARM'
-                          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/15'
-                          : 'bg-blue-500/10 text-blue-400 border border-blue-500/15'
+                          ? 'bg-amber-500/10 text-amber-400 border-amber-500/15'
+                          : 'bg-blue-500/10 text-blue-400 border-blue-500/15'
                       }`}>
-                        {lead.priority}
+                        {String(lead.priority || '').toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase())}
                       </span>
                     </td>
-                    <td className="py-4 px-5">
+                    <td className="py-3 px-4">
                       <div className="flex gap-2 justify-end items-center">
                         {lead.leadId ? (
                           <>
                             <button
                               onClick={() => openEditLeadModal(lead)}
-                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                              className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white rounded-lg text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
                             >
                               Edit
                             </button>
                             <button
                               onClick={() => handleCloseLead(lead)}
-                              className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                              className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
                             >
                               Update Lead
                             </button>
@@ -1631,7 +1613,7 @@ export default function PipelineTab() {
                         ) : (
                           <button
                             onClick={() => openEditMomModal(lead)}
-                            className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                            className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-white rounded-lg text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
                           >
                             Edit MOM Detail
                           </button>
@@ -1639,19 +1621,21 @@ export default function PipelineTab() {
                         {lead.leadId && (
                           <button
                             onClick={() => handleDeleteLead(lead)}
-                            className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/20 rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                            className="h-8 w-8 inline-flex items-center justify-center bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/20 rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50"
                             title="Delete Lead"
+                            aria-label="Delete lead"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         )}
                         {lead.momId && (
                           <button
                             onClick={() => handleDeleteMom(lead)}
-                            className="p-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border border-amber-500/20 rounded text-[11px] font-bold transition flex items-center gap-1 shadow"
+                            className="h-8 w-8 inline-flex items-center justify-center bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border border-amber-500/20 rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
                             title="Delete MOM Details"
+                            aria-label="Delete meeting notes"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         )}
                       </div>
