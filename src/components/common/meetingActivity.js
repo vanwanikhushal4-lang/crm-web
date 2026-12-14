@@ -11,7 +11,18 @@ function dateKey(date) {
 }
 
 const ids = values => values.filter(id => id != null && id !== '').map(String);
-const plannedIds = record => ids([record.meetingId, record.meeting_id, record.plannedMeetingId, record.planned_meeting_id]);
+const plannedIds = record => ids([
+  record.meetingId,
+  record.meeting_id,
+  record.plannedMeetingId,
+  record.planned_meeting_id,
+  record.plannedMeetingsId,
+  record.planned_meetings_id,
+  record.meeting?.id,
+  record.plannedMeeting?.id,
+  record.planned_meeting?.id,
+  record.plannedMeetings?.id,
+]);
 const logIds = record => ids([record.meetingLogId, record.meeting_log_id, record.logId]);
 export const savedMomId = record => String(record.momId || record.mom_id || '').trim();
 

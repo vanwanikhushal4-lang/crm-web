@@ -23,7 +23,8 @@ import {
   Upload,
   FileSpreadsheet,
   Download,
-  Trash2
+  Trash2,
+  Pencil
 } from 'lucide-react';
 
 import {
@@ -45,6 +46,7 @@ import {
   getAttachmentForMeeting,
   uploadMeetingAttachment,
   saveMoMDetailsOfCustomer,
+  updatePlannedMeetingSchedule,
   getAllProducts,
   getAllMomDetailsByCurrentUser
 } from '../../api/apiFunctions/Login/Login_api_function';
@@ -69,10 +71,38 @@ function activityList(response) {
 }
 
 function getAttachmentMeetingIds(meeting) {
-  const meetingId = meeting?.meetingId || meeting?.meeting_id || meeting?.plannedMeetingId || meeting?.planned_meeting_id;
+  const meetingId = meeting?.meetingId || meeting?.meeting_id || meeting?.plannedMeetingId ||
+    meeting?.planned_meeting_id || meeting?.plannedMeetingsId || meeting?.planned_meetings_id ||
+    meeting?.meeting?.id || meeting?.plannedMeeting?.id || meeting?.planned_meeting?.id ||
+    meeting?.plannedMeetings?.id;
   const meetingLogId = meeting?.meetingLogId || meeting?.meeting_log_id || meeting?.logId || meeting?.log_id ||
     (!meetingId ? meeting?.id : undefined);
   return { meetingId, meetingLogId };
+}
+
+function getRescheduleMeetingId(meeting, activity) {
+  const records = [meeting, ...(activity?.moms || []).map(({ mom }) => mom)];
+  for (const record of records) {
+    const meetingId = getAttachmentMeetingIds(record).meetingId;
+    if (meetingId) return meetingId;
+  }
+  return null;
+}
+
+function formatDateTimeLocal(value) {
+  const date = activityDate(value);
+  if (!date) return '';
+  return `${date.getFullYear()}-${padTime(date.getMonth() + 1)}-${padTime(date.getDate())}T${padTime(date.getHours())}:${padTime(date.getMinutes())}`;
+}
+
+function areSameMeeting(first, second) {
+  if (first === second) return true;
+  const firstIds = getAttachmentMeetingIds(first);
+  const secondIds = getAttachmentMeetingIds(second);
+  return Boolean(
+    (firstIds.meetingId && firstIds.meetingId === secondIds.meetingId) ||
+    (firstIds.meetingLogId && firstIds.meetingLogId === secondIds.meetingLogId)
+  );
 }
 
 function MeetingActivityCard({ activity, onOpen, onDelete, deletingMeetingId, statusUnavailable }) {
@@ -268,6 +298,7 @@ export default function CalendarTab({ title = 'Activity' }) {
   const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [showCallModal, setShowCallModal] = useState(false);
+  const [editingCall, setEditingCall] = useState(null);
   const [showActionOverlay, setShowActionOverlay] = useState(false);
 
   // Selected item context for actions modal
@@ -277,6 +308,10 @@ export default function CalendarTab({ title = 'Activity' }) {
   const [attachments, setAttachments] = useState([]);
   const [attachmentStatus, setAttachmentStatus] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [showRescheduleModal, setShowRescheduleModal] = useState(false);
+  const [isRescheduling, setIsRescheduling] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState('');
+  const [rescheduleForm, setRescheduleForm] = useState({ scheduledAt: '', meetingType: 'Follow-up Discussion' });
 
   // Autocomplete & autocomplete lists
   const [companySearch, setCompanySearch] = useState('');
@@ -357,7 +392,9 @@ export default function CalendarTab({ title = 'Activity' }) {
     call,
     date: getCallDateObject(call),
   })), [calls]);
-  const selectedActivity = meetingActivities.find(activity => activity.meeting && activity.meeting === selectedMeeting);
+  const selectedActivity = meetingActivities.find(activity =>
+    activity.meeting && areSameMeeting(activity.meeting, selectedMeeting)
+  );
   const latestActivityDate = useMemo(() => {
     const today = new Date();
     today.setHours(23, 59, 59, 999);
@@ -469,11 +506,87 @@ export default function CalendarTab({ title = 'Activity' }) {
   const closeMeetingActions = () => {
     latestAttachmentLoad.current += 1;
     setShowActionOverlay(false);
+    setShowRescheduleModal(false);
     setSelectedMeeting(null);
     setAttachments([]);
     setAttachmentStatus(null);
     setMomNotes('');
     setShowMomForm(false);
+  };
+
+  const openRescheduleModal = () => {
+    const existingStartTime = activityDate(
+      selectedMeeting.startTime || selectedMeeting.start_time || selectedMeeting.scheduledTime ||
+      selectedMeeting.scheduled_time || selectedMeeting.meetingDate || selectedMeeting.meeting_date
+    ) || activityDate(
+      `${selectedMeeting.scheduledDate || selectedMeeting.scheduled_date || ''}T${selectedMeeting.scheduledTime || selectedMeeting.scheduled_time || ''}`
+    );
+    const now = new Date();
+    const defaultStartTime = existingStartTime && existingStartTime > now
+      ? existingStartTime
+      : new Date(now.getTime() + 30 * 60 * 1000);
+    const meetingType = selectedMeeting.meetingType || selectedMeeting.meeting_type || 'Follow-up Discussion';
+
+    setRescheduleForm({
+      scheduledAt: formatDateTimeLocal(defaultStartTime),
+      meetingType
+    });
+    setRescheduleError('');
+    setShowRescheduleModal(true);
+  };
+
+  const handleRescheduleMeeting = async (e) => {
+    e.preventDefault();
+    const plannedMeetingId = getRescheduleMeetingId(selectedMeeting, selectedActivity);
+    if (!plannedMeetingId) {
+      setRescheduleError('A meeting ID is unavailable, so this meeting cannot be rescheduled.');
+      return;
+    }
+
+    const scheduledDate = new Date(rescheduleForm.scheduledAt);
+    if (!rescheduleForm.scheduledAt || Number.isNaN(scheduledDate.getTime())) {
+      setRescheduleError('Choose a valid meeting date and time.');
+      return;
+    }
+    if (scheduledDate.getTime() < Date.now()) {
+      setRescheduleError('The meeting date and time must be in the future.');
+      return;
+    }
+    if (!rescheduleForm.meetingType.trim()) {
+      setRescheduleError('Enter a meeting type.');
+      return;
+    }
+
+    const [datePart, time] = rescheduleForm.scheduledAt.split('T');
+    const scheduledTime = `${time}:00`;
+    const numericMeetingId = Number(plannedMeetingId);
+    const meetingId = Number.isSafeInteger(numericMeetingId) ? numericMeetingId : plannedMeetingId;
+    setIsRescheduling(true);
+    setRescheduleError('');
+
+    try {
+      const response = await updatePlannedMeetingSchedule({
+        meetingId,
+        scheduledTime,
+        scheduledDate: datePart,
+        meetingType: rescheduleForm.meetingType.trim()
+      });
+      if (response?.statusCode != null && Number(response.statusCode) !== 200) {
+        throw new Error(response.message || response.error || 'Meeting rescheduling failed.');
+      }
+
+      setShowRescheduleModal(false);
+      alert('Meeting rescheduled successfully!');
+      await fetchData();
+    } catch (error) {
+      const backendData = error?.response?.data;
+      const backendMessage = typeof backendData === 'string'
+        ? backendData
+        : backendData?.message || backendData?.error || error.message;
+      setRescheduleError(backendMessage || 'Meeting rescheduling failed.');
+    } finally {
+      setIsRescheduling(false);
+    }
   };
 
   // Fetch attachments when a meeting is selected
@@ -792,6 +905,55 @@ export default function CalendarTab({ title = 'Activity' }) {
     }
   };
 
+  const handleEditCall = (call) => {
+    const callId = call.id || call.callId || call.call_id;
+    if (!callId) {
+      alert('Unable to edit this call because its ID is unavailable.');
+      return;
+    }
+
+    const customer = call.customer && typeof call.customer === 'object' ? call.customer : null;
+    const customerName = getCallCustomerName(call);
+    const customerPhone = call.customerPhone || call.customer_phone ||
+      customer?.phoneNo || customer?.phone || customer?.mobileNo || '';
+
+    setEditingCall(call);
+    setCallForm({
+      customerId: String(call.customerId ?? call.customer_id ?? customer?.id ?? ''),
+      customerName: customerName === 'N/A' ? '' : customerName,
+      customerPhone,
+      relatedTo: getCallCategory(call),
+      callType: call.callType || call.call_type || 'OUTGOING',
+      callResult: call.callResult || call.call_result || 'NONE',
+      subject: call.subject || '',
+      description: call.description || '',
+      notes: call.notes || ''
+    });
+    setContactProfileSearch(customerName === 'N/A' ? '' : customerName);
+    setShowNewCustomerForm(false);
+    setShowContactProfileDropdown(false);
+    setShowCallModal(true);
+  };
+
+  const handleOpenNewCall = () => {
+    setEditingCall(null);
+    setCallForm({
+      customerId: '',
+      customerName: '',
+      customerPhone: '',
+      relatedTo: 'LEADS',
+      callType: 'OUTGOING',
+      callResult: 'NONE',
+      subject: '',
+      description: '',
+      notes: ''
+    });
+    setContactProfileSearch('');
+    setShowContactProfileDropdown(false);
+    setShowNewCustomerForm(false);
+    setShowCallModal(true);
+  };
+
   const handleCallImport = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -872,6 +1034,7 @@ export default function CalendarTab({ title = 'Activity' }) {
     e.preventDefault();
     try {
       const payload = {
+        ...(editingCall ? { id: editingCall.id || editingCall.callId || editingCall.call_id } : {}),
         customerId: callForm.customerId ? Number(callForm.customerId) : null,
         relatedTo: callForm.relatedTo,
         callType: callForm.callType,
@@ -879,11 +1042,15 @@ export default function CalendarTab({ title = 'Activity' }) {
         subject: callForm.subject || `Call to ${callForm.customerName || 'client'}`,
         description: callForm.description,
         notes: callForm.notes,
-        callDate: getLocalDateString(selectedDate)
+        callDate: editingCall
+          ? editingCall.callDate || editingCall.call_date ||
+            getLocalDateString(getCallDateObject(editingCall) || selectedDate)
+          : getLocalDateString(selectedDate)
       };
       await saveOrUpdateCall(payload);
-      alert('Call log saved successfully!');
+      alert(editingCall ? 'Call log updated successfully!' : 'Call log saved successfully!');
       setShowCallModal(false);
+      setEditingCall(null);
       setCallForm({ customerId: '', customerName: '', customerPhone: '', relatedTo: 'LEADS', callType: 'OUTGOING', callResult: 'NONE', subject: '', description: '', notes: '' });
       fetchData();
     } catch (error) {
@@ -1089,6 +1256,7 @@ export default function CalendarTab({ title = 'Activity' }) {
   const handlePlaceCall = (contact) => {
     if (contact.phone) {
       window.location.href = `tel:${contact.phone}`;
+      setEditingCall(null);
       // Autofill call logging form
       setCallForm((prev) => ({
         ...prev,
@@ -1673,7 +1841,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                   <span>{isExportingCalls ? 'Exporting' : 'Export'}</span>
                 </button>
                 <button
-                  onClick={() => setShowCallModal(true)}
+                  onClick={handleOpenNewCall}
                   className="px-2.5 py-1 bg-purple-600/10 hover:bg-purple-600 border border-purple-500/20 hover:border-purple-500 text-purple-400 hover:text-white rounded-lg text-xs font-bold transition flex items-center gap-1 animate-fade shadow"
                   title="Log Call"
                 >
@@ -1785,6 +1953,19 @@ export default function CalendarTab({ title = 'Activity' }) {
                               </span>
                               <button
                                 type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleEditCall(call);
+                                }}
+                                disabled={Boolean(deletingCallId)}
+                                className="p-1.5 rounded-lg border border-blue-500/20 bg-blue-500/10 text-blue-400 hover:bg-blue-600 hover:text-white disabled:opacity-50 transition"
+                                title="Edit call"
+                                aria-label={`Edit call ${call.subject || ''}`}
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={(e) => handleDeleteCall(call, e)}
                                 disabled={deletingCallId === String(call.id || call.callId)}
                                 className="p-1.5 rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:bg-rose-600 hover:text-white disabled:opacity-50 transition"
@@ -1808,7 +1989,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                         callDateScope === 'day' ? 'No calls logged for this day.' : 'No calls logged yet.'}
                     </p>
                     <button
-                      onClick={() => setShowCallModal(true)}
+                      onClick={handleOpenNewCall}
                       className="px-4 py-2 bg-purple-600/10 hover:bg-purple-600 border border-purple-500/20 hover:border-purple-500 text-purple-400 hover:text-white rounded-xl text-xs font-bold transition flex items-center gap-1"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -2149,6 +2330,7 @@ export default function CalendarTab({ title = 'Activity' }) {
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setShowCallModal(false);
+              setEditingCall(null);
             }
           }}
           className="fixed inset-0 z-50 bg-[#070b13]/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
@@ -2161,9 +2343,15 @@ export default function CalendarTab({ title = 'Activity' }) {
             <div className="flex justify-between items-center border-b border-white/5 pb-4">
               <h3 className="text-base font-bold text-slate-100 flex items-center gap-1.5">
                 <Phone className="h-4 text-purple-400" />
-                Log Call Outcome
+                {editingCall ? 'Edit Call Outcome' : 'Log Call Outcome'}
               </h3>
-              <button onClick={() => setShowCallModal(false)} className="text-slate-400 hover:text-white">
+              <button
+                onClick={() => {
+                  setShowCallModal(false);
+                  setEditingCall(null);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -2338,7 +2526,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                   onChange={(e) => setCallForm({ ...callForm, relatedTo: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500 text-slate-300"
                 >
-                  {['SELECT_MODULE', 'ACCOUNTS', 'CAMPAIGNS', 'CASES', 'INVOICES', 'LEADS_AND_DEALS', 'PRODUCTS', 'PURCHASE_ORDERS', 'QUOTES', 'VENDORS', 'REQUEST_FOR_MEETING', 'INTRODUCTORY_CALL', 'FOLLOW_UP'].map((cat) => (
+                  {['SELECT_MODULE', 'LEADS', 'ACCOUNTS', 'CAMPAIGNS', 'CASES', 'INVOICES', 'LEADS_AND_DEALS', 'PRODUCTS', 'PURCHASE_ORDERS', 'QUOTES', 'VENDORS', 'REQUEST_FOR_MEETING', 'INTRODUCTORY_CALL', 'FOLLOW_UP'].map((cat) => (
                     <option key={cat} value={cat}>{cat === 'LEADS_AND_DEALS' ? 'Leads & Deals' : cat.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>
                   ))}
                 </select>
@@ -2373,8 +2561,10 @@ export default function CalendarTab({ title = 'Activity' }) {
                   onChange={(e) => setCallForm({ ...callForm, callResult: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500 text-slate-300"
                 >
-                  {['NONE', 'INTERESTED', 'NOT_INTERESTED', 'NO_RESPONSE_BUSY', 'REQUESTED_MORE_INFO', 'REQUESTED_A_MAIL', 'REQUESTED_CALL_BACK', 'INVALID_NUMBER', 'MEETING_SCHEDULED'].map((res) => (
-                    <option key={res} value={res}>{res.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>
+                  {['NONE', 'INTERESTED', 'NOT_INTERESTED', 'NO_RESPONSE_BUSY', 'REQUESTED_MORE_INFO', 'REQUESTED_A_MAIL', 'REQUESTED_CALL_BACK', 'INVALID_NUMBER', 'MEETING_SCHEDULED', 'REFERRED_TO_OTHER'].map((res) => (
+                    <option key={res} value={res}>
+                      {res.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -2417,7 +2607,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                 type="submit"
                 className="w-full py-3 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold shadow-lg transition-all"
               >
-                LOG CALL RECORD
+                {editingCall ? 'UPDATE CALL RECORD' : 'LOG CALL RECORD'}
               </button>
 
             </form>
@@ -2750,16 +2940,115 @@ export default function CalendarTab({ title = 'Activity' }) {
                     </div>
                   </div>
 
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all"
-                  >
-                    SUBMIT MOM DETAILS
-                  </button>
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={openRescheduleModal}
+                      className="flex-1 rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2.5 text-xs font-bold text-blue-300 transition hover:border-blue-400/50 hover:bg-blue-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400"
+                    >
+                      Reschedule Meeting
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 rounded-lg bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md transition-all hover:bg-indigo-500 hover:shadow-lg"
+                    >
+                      SUBMIT MOM DETAILS
+                    </button>
+                  </div>
                 </form>
               )}
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {showRescheduleModal && selectedMeeting && (
+        <div
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isRescheduling) {
+              setShowRescheduleModal(false);
+              setRescheduleError('');
+            }
+          }}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#070b13]/90 p-4 backdrop-blur-sm"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reschedule-meeting-title"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md space-y-5 rounded-2xl border border-white/10 bg-[#0c1220] p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/5 pb-3">
+              <div>
+                <h3 id="reschedule-meeting-title" className="text-base font-bold text-slate-100">Reschedule Meeting</h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  {selectedMeeting.companyName || selectedMeeting.name || selectedMeeting.customerName || 'Client Meeting'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRescheduleModal(false);
+                  setRescheduleError('');
+                }}
+                disabled={isRescheduling}
+                aria-label="Close reschedule meeting"
+                className="text-slate-400 hover:text-white disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRescheduleMeeting} className="space-y-4">
+              <div>
+                <label htmlFor="reschedule-meeting-time" className="mb-1.5 block text-xs font-semibold text-slate-400">
+                  New Date and Time
+                </label>
+                <input
+                  id="reschedule-meeting-time"
+                  type="datetime-local"
+                  value={rescheduleForm.scheduledAt}
+                  min={formatDateTimeLocal(new Date())}
+                  onChange={(event) => {
+                    setRescheduleForm(previous => ({ ...previous, scheduledAt: event.target.value }));
+                    setRescheduleError('');
+                  }}
+                  required
+                  className="w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2.5 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                  style={{ colorScheme: 'dark' }}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="reschedule-meeting-type" className="mb-1.5 block text-xs font-semibold text-slate-400">
+                  Meeting Type
+                </label>
+                <input
+                  id="reschedule-meeting-type"
+                  type="text"
+                  value={rescheduleForm.meetingType}
+                  onChange={(event) => setRescheduleForm(previous => ({ ...previous, meetingType: event.target.value }))}
+                  required
+                  className="w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2.5 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              {rescheduleError && (
+                <p role="alert" className="text-xs text-rose-300">{rescheduleError}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={isRescheduling}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-xs font-semibold text-white shadow-lg transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isRescheduling && <Loader className="h-4 w-4 animate-spin" />}
+                {isRescheduling ? 'RESCHEDULING…' : 'CONFIRM RESCHEDULE'}
+              </button>
+            </form>
           </div>
         </div>
       )}
