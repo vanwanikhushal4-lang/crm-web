@@ -36,6 +36,7 @@ import {
   deleteCall,
   deleteMeetingLog,
   saveMeetingLog,
+  updateMeetingLog,
   meetingCheckIn,
   saveOrUpdateTaskLog,
   deleteTaskLog,
@@ -105,9 +106,9 @@ function areSameMeeting(first, second) {
   );
 }
 
-function MeetingActivityCard({ activity, onOpen, onDelete, deletingMeetingId, statusUnavailable }) {
+function MeetingActivityCard({ activity, onOpen, onEdit, onDelete, deletingMeetingId, statusUnavailable }) {
   const { meeting, company, contact, moms, isMomCompleted } = activity;
-  const meetingLogId = meeting?.meetingLogId || meeting?.logId || meeting?.id;
+  const meetingLogId = meeting?.meetingLogId || meeting?.meeting_log_id || meeting?.logId || meeting?.log_id || meeting?.id;
   const startTime = activityDate(meeting?.startTime || meeting?.start_time);
   const location = meeting?.locationName || meeting?.location;
   const isDeleting = meetingLogId && deletingMeetingId === String(meetingLogId);
@@ -137,6 +138,13 @@ function MeetingActivityCard({ activity, onOpen, onDelete, deletingMeetingId, st
             <button type="button" onClick={() => onOpen(meeting)}
               className="rounded-lg border border-blue-400/25 px-2.5 py-1.5 text-xs font-semibold text-blue-300 hover:bg-blue-500/15 focus-visible:outline-2 focus-visible:outline-blue-400">
               {isMomCompleted ? 'Meeting actions' : 'Log MOM / Check In'}
+            </button>
+          )}
+          {meetingLogId && (
+            <button type="button" onClick={() => onEdit(meeting)}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-500/10 hover:text-blue-300 focus-visible:outline-2 focus-visible:outline-blue-400"
+              title="Edit meeting log" aria-label={`Edit meeting ${company}`}>
+              <Pencil size={15} />
             </button>
           )}
           {meetingLogId && (
@@ -296,6 +304,9 @@ export default function CalendarTab({ title = 'Activity' }) {
 
   // Modals visibility
   const [showMeetingModal, setShowMeetingModal] = useState(false);
+  const [editingMeeting, setEditingMeeting] = useState(null);
+  const [meetingUpdateForm, setMeetingUpdateForm] = useState({ location: '', startTime: '', endTime: '' });
+  const [isUpdatingMeeting, setIsUpdatingMeeting] = useState(false);
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [showCallModal, setShowCallModal] = useState(false);
   const [editingCall, setEditingCall] = useState(null);
@@ -828,6 +839,56 @@ export default function CalendarTab({ title = 'Activity' }) {
       console.error('Error response:', error?.response);
       console.error('Error data:', error?.response?.data);
       alert('Error saving meeting: ' + (error?.response?.data?.message || error?.response?.data?.error || error.message));
+    }
+  };
+
+  const handleOpenEditMeeting = (meeting) => {
+    setEditingMeeting(meeting);
+    setMeetingUpdateForm({
+      location: meeting.locationName || meeting.location || '',
+      startTime: formatDateTimeLocal(meeting.startTime || meeting.start_time),
+      endTime: formatDateTimeLocal(meeting.endTime || meeting.end_time),
+    });
+  };
+
+  const handleUpdateMeeting = async (e) => {
+    e.preventDefault();
+    const meetingId = editingMeeting?.meetingLogId || editingMeeting?.meeting_log_id ||
+      editingMeeting?.logId || editingMeeting?.log_id || editingMeeting?.id;
+    const startTime = new Date(meetingUpdateForm.startTime);
+    const endTime = new Date(meetingUpdateForm.endTime);
+
+    if (!meetingId) {
+      alert('This meeting log has no ID and cannot be updated.');
+      return;
+    }
+    if (!meetingUpdateForm.location.trim()) {
+      alert('Enter a meeting location.');
+      return;
+    }
+    if (!meetingUpdateForm.startTime || Number.isNaN(startTime.getTime()) ||
+      !meetingUpdateForm.endTime || Number.isNaN(endTime.getTime())) {
+      alert('Choose valid start and end times.');
+      return;
+    }
+    if (endTime <= startTime) {
+      alert('The end time must be after the start time.');
+      return;
+    }
+
+    setIsUpdatingMeeting(true);
+    try {
+      await updateMeetingLog(meetingId, {
+        location: meetingUpdateForm.location.trim(),
+        startTime: formatToLocalISO(meetingUpdateForm.startTime),
+        endTime: formatToLocalISO(meetingUpdateForm.endTime),
+      });
+      setEditingMeeting(null);
+      await fetchData();
+    } catch (error) {
+      alert('Failed to update meeting: ' + (error?.response?.data?.message || error?.response?.data?.error || error.message));
+    } finally {
+      setIsUpdatingMeeting(false);
     }
   };
 
@@ -1587,7 +1648,8 @@ export default function CalendarTab({ title = 'Activity' }) {
                 )}
                 {displayMeetings.map(activity => (
                   <MeetingActivityCard key={activity.key} activity={activity} onOpen={openMeetingActions}
-                    onDelete={handleDeleteMeeting} deletingMeetingId={deletingMeetingId} statusUnavailable={isLoading || meetingLoadError} />
+                    onEdit={handleOpenEditMeeting} onDelete={handleDeleteMeeting} deletingMeetingId={deletingMeetingId}
+                    statusUnavailable={isLoading || meetingLoadError} />
                 ))}
                 {displayMeetings.length === 0 && (
                   <p className="py-6 text-center text-sm text-slate-400">
@@ -2005,6 +2067,66 @@ export default function CalendarTab({ title = 'Activity' }) {
       </div>
 
       {/* MODAL 1: LOG MEETING */}
+      {editingMeeting && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isUpdatingMeeting) setEditingMeeting(null);
+          }}
+          className="fixed inset-0 z-50 bg-[#070b13]/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0c1220] border border-white/10 rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl animate-fade relative max-h-[90vh] overflow-y-auto hide-scrollbar cursor-default"
+          >
+            <div className="flex justify-between items-center border-b border-white/5 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-100">Edit Meeting Log</h3>
+                <p className="mt-1 text-xs text-slate-400">{editingMeeting.companyName || editingMeeting.name || 'Meeting'}</p>
+              </div>
+              <button type="button" onClick={() => setEditingMeeting(null)} disabled={isUpdatingMeeting}
+                className="text-slate-400 hover:text-white disabled:opacity-50" aria-label="Close edit meeting dialog">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateMeeting} className="space-y-4">
+              <div>
+                <label htmlFor="edit-meeting-location" className="text-xs text-slate-400 font-semibold mb-1.5 block">Location</label>
+                <input
+                  id="edit-meeting-location"
+                  type="text"
+                  value={meetingUpdateForm.location}
+                  onChange={(e) => setMeetingUpdateForm(prev => ({ ...prev, location: e.target.value }))}
+                  className="w-full px-4 py-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-sm focus:outline-none focus:border-blue-500 text-slate-100"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <MeetingDateTimeField
+                  label="Start"
+                  value={meetingUpdateForm.startTime}
+                  onChange={(startTime) => setMeetingUpdateForm(prev => ({ ...prev, startTime }))}
+                />
+                <MeetingDateTimeField
+                  label="End"
+                  value={meetingUpdateForm.endTime}
+                  onChange={(endTime) => setMeetingUpdateForm(prev => ({ ...prev, endTime }))}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingMeeting(null)} disabled={isUpdatingMeeting}
+                  className="rounded-lg border border-white/10 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-50">
+                  Cancel
+                </button>
+                <button type="submit" disabled={isUpdatingMeeting}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                  {isUpdatingMeeting ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {showMeetingModal && (
         <div
           onClick={(e) => {
