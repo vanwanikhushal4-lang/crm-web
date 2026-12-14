@@ -3063,17 +3063,10 @@ export default function CalendarTab({ title = 'Activity' }) {
                     </div>
                   </div>
 
-                  <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                    <button
-                      type="button"
-                      onClick={openRescheduleModal}
-                      className="flex-1 rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2.5 text-xs font-bold text-blue-300 transition hover:border-blue-400/50 hover:bg-blue-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400"
-                    >
-                      Reschedule Meeting
-                    </button>
+                  <div>
                     <button
                       type="submit"
-                      className="flex-1 rounded-lg bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md transition-all hover:bg-indigo-500 hover:shadow-lg"
+                      className="w-full rounded-lg bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md transition-all hover:bg-indigo-500 hover:shadow-lg"
                     >
                       SUBMIT MOM DETAILS
                     </button>
