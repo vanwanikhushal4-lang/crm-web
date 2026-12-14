@@ -24,7 +24,8 @@ import {
   FileSpreadsheet,
   Download,
   Trash2,
-  Pencil
+  Pencil,
+  CalendarSync
 } from 'lucide-react';
 
 import {
@@ -143,8 +144,8 @@ function MeetingActivityCard({ activity, onOpen, onEdit, onDelete, deletingMeeti
           {meetingLogId && (
             <button type="button" onClick={() => onEdit(meeting)}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-500/10 hover:text-blue-300 focus-visible:outline-2 focus-visible:outline-blue-400"
-              title="Edit meeting log" aria-label={`Edit meeting ${company}`}>
-              <Pencil size={15} />
+              title="Reschedule meeting" aria-label={`Reschedule meeting ${company}`}>
+              <CalendarSync size={15} />
             </button>
           )}
           {meetingLogId && (
