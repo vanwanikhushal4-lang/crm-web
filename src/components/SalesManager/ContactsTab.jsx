@@ -516,8 +516,8 @@ export default function ContactsTab() {
     try {
       const payload = {
         companyName: selectedContact.companyName || '',
-        contactPersonName: `${selectedContact.firstName || ''} ${selectedContact.lastName || ''}`.trim() || selectedContact.contactPerson || selectedContact.name || '',
-        locationName: meetingForm.locationName,
+        contactName: `${selectedContact.firstName || ''} ${selectedContact.lastName || ''}`.trim() || selectedContact.contactPerson || selectedContact.name || '',
+        location: meetingForm.locationName,
         startTime: meetingForm.startTime + ':00',
         endTime: meetingForm.endTime + ':00'
       };

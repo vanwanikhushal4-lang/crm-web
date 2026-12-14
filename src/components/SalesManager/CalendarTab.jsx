@@ -817,8 +817,8 @@ export default function CalendarTab({ title = 'Activity' }) {
     try {
       const payload = {
         companyName: meetingForm.companyName,
-        contactPersonName: meetingForm.contactPersonName,
-        locationName: meetingForm.isVirtual ? VIRTUAL_MEETING_LOCATION : meetingForm.locationName || 'Mumbai Office',
+        contactName: meetingForm.contactPersonName,
+        location: meetingForm.isVirtual ? VIRTUAL_MEETING_LOCATION : meetingForm.locationName || 'Mumbai Office',
         startTime: formatToLocalISO(meetingForm.startTime),
         endTime: formatToLocalISO(meetingForm.endTime)
       };
@@ -2080,7 +2080,7 @@ export default function CalendarTab({ title = 'Activity' }) {
           >
             <div className="flex justify-between items-center border-b border-white/5 pb-4">
               <div>
-                <h3 className="text-base font-bold text-slate-100">Edit Meeting Log</h3>
+                <h3 className="text-base font-bold text-slate-100">Reschedule Meeting</h3>
                 <p className="mt-1 text-xs text-slate-400">{editingMeeting.companyName || editingMeeting.name || 'Meeting'}</p>
               </div>
               <button type="button" onClick={() => setEditingMeeting(null)} disabled={isUpdatingMeeting}
@@ -2119,7 +2119,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                 </button>
                 <button type="submit" disabled={isUpdatingMeeting}
                   className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
-                  {isUpdatingMeeting ? 'Saving…' : 'Save Changes'}
+                  {isUpdatingMeeting ? 'Rescheduling…' : 'Reschedule Meeting'}
                 </button>
               </div>
             </form>
