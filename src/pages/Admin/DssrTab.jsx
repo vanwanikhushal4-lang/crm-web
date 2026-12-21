@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileText,
+  FileSpreadsheet,
   Calendar,
   Search,
   RefreshCw,
@@ -41,13 +42,16 @@ import {
 } from '../../api/apiFunctions/Login/Login_api_function';
 
 import RunningNumber from '../../components/common/RunningNumber';
+import { downloadXlsx } from '../../utils/xlsxExport';
 
 // ==========================================
 // REUSABLE MAPPER FUNCTIONS
 // ==========================================
 
 export const mapCallToCard = (item, userMap = {}, isTask = false) => {
-  const rawDate = item.createdDate || item.date || item.createdAt || item.callTime || item.startTime || item.timestamp || '';
+  const rawDate = (isTask && (item.dueDate || item.due_date)) || item.createdDate || item.date || item.createdAt || item.callTime || item.startTime || item.timestamp || '';
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(rawDate));
+  const parsedDate = rawDate ? new Date(isDateOnly ? `${rawDate}T00:00:00` : rawDate) : null;
   const userIdStr = String(item.userId || item.createdById || item.salesManagerId || item.assignedTo || '');
   const repName = userMap[userIdStr] || item.userName || item.createdByName || item.salesManagerName || (userIdStr ? `Rep #${userIdStr}` : 'Sales Representative');
 
@@ -67,8 +71,8 @@ export const mapCallToCard = (item, userMap = {}, isTask = false) => {
     repName,
     userId: userIdStr,
     rawDate,
-    formattedDate: rawDate ? new Date(rawDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recent',
-    formattedTime: rawDate ? new Date(rawDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+    formattedDate: parsedDate ? parsedDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recent',
+    formattedTime: parsedDate && !isDateOnly ? parsedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
   };
 };
 
@@ -147,6 +151,8 @@ export default function DssrTab() {
   const [roleSearchQuery, setRoleSearchQuery] = useState('');
   const roleDropdownRef = useRef(null);
   const [viewMode, setViewMode] = useState('table'); // 'grid' | 'table'
+  const [exportingTable, setExportingTable] = useState('');
+  const [tableExportFeedback, setTableExportFeedback] = useState(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -304,6 +310,49 @@ export default function DssrTab() {
       return matchesSearch && matchesDate && matchesUser;
     });
   }, [allMeetingCards, searchQuery, dateFilter, selectedUserFilter]);
+
+  const handleTableExport = async (tableKey, sheetName, headers, rows) => {
+    setExportingTable(tableKey);
+    setTableExportFeedback(null);
+    try {
+      await downloadXlsx(
+        `dssr-${tableKey}-${new Date().toISOString().slice(0, 10)}`,
+        sheetName,
+        [headers, ...rows]
+      );
+      setTableExportFeedback({ tableKey, message: 'Excel download started.', isError: false });
+    } catch (exportError) {
+      console.error(`DSSR ${sheetName} export failed:`, exportError);
+      setTableExportFeedback({ tableKey, message: 'Excel export failed. Try again.', isError: true });
+    } finally {
+      setExportingTable('');
+    }
+  };
+
+  const renderTableExport = (tableKey, sheetName, count, headers, rows) => {
+    const feedback = tableExportFeedback?.tableKey === tableKey ? tableExportFeedback : null;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-3">
+        <span className="text-[11px] text-slate-400">{count.toLocaleString()} filtered rows</span>
+        <div className="flex items-center gap-3">
+          {feedback && (
+            <span role={feedback.isError ? 'alert' : 'status'} className={`text-[11px] ${feedback.isError ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {feedback.message}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={Boolean(exportingTable) || rows.length === 0}
+            onClick={() => handleTableExport(tableKey, sheetName, headers, rows)}
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/50 hover:bg-emerald-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            {exportingTable === tableKey ? 'Exporting…' : 'Export Excel'}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   // Total Analytics Metrics
   const stats = useMemo(() => {
@@ -1112,6 +1161,22 @@ export default function DssrTab() {
           ) : (
             /* TABLE VIEW */
             <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+              {renderTableExport(
+                'calls',
+                'Calls',
+                filteredCallCards.length,
+                ['Category', 'Subject', 'Account / Client', 'Call Type', 'Call Result', 'Sales Representative', 'Date', 'Time'],
+                filteredCallCards.map(card => [
+                  card.category,
+                  card.subject,
+                  card.accountName,
+                  card.callType,
+                  card.result,
+                  card.repName,
+                  card.formattedDate,
+                  card.formattedTime
+                ])
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -1248,6 +1313,20 @@ export default function DssrTab() {
           ) : (
             /* TABLE VIEW */
             <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+              {renderTableExport(
+                'tasks',
+                'Tasks',
+                filteredTaskCards.length,
+                ['Subject', 'Account / Client', 'Status', 'Sales Manager', 'Date', 'Time'],
+                filteredTaskCards.map(card => [
+                  card.subject,
+                  card.accountName,
+                  card.result,
+                  card.repName,
+                  card.formattedDate,
+                  card.formattedTime
+                ])
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -1384,6 +1463,19 @@ export default function DssrTab() {
           ) : (
             /* TABLE VIEW */
             <div className="bg-[#0c1220]/60 border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+              {renderTableExport(
+                'meetings',
+                'Meetings',
+                filteredMeetingCards.length,
+                ['Company / Account', 'Location', 'Minutes of Meeting (MOM)', 'Sales Representative', 'Date'],
+                filteredMeetingCards.map(meeting => [
+                  meeting.companyName,
+                  meeting.location,
+                  meeting.momText,
+                  meeting.repName,
+                  meeting.formattedDate
+                ])
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>

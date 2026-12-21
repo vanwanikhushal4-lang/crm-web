@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays, ChevronLeft, ChevronRight, Headphones, Phone,
-  PhoneCall, RefreshCw, Users,
+  PhoneCall, RefreshCw, Users, Download, FileSpreadsheet,
 } from 'lucide-react';
 import { fetchInsideSalesList } from '../../api/Admin/SalespersonApi';
 import { getCalls } from '../../api/apiFunctions/Login/Login_api_function';
+import { downloadReportPdf } from '../../utils/pdfTableExport';
+import { downloadWorkbookXlsx } from '../../utils/xlsxExport';
 
 const DAY_FORMAT = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const CHART_DAY_FORMAT = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' });
@@ -158,6 +160,8 @@ export default function InsideSalesDashboard() {
   const [error, setError] = useState(false);
   const [repFilter, setRepFilter] = useState('');
   const [page, setPage] = useState(0);
+  const [exportingReport, setExportingReport] = useState('');
+  const [exportFeedback, setExportFeedback] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -178,14 +182,16 @@ export default function InsideSalesDashboard() {
 
   const dailyCalls = data?.byDay.get(day);
   const stats = useMemo(() => data && summarizeCalls(dailyCalls ?? [], data.roster), [data, dailyCalls]);
-  const callRows = useMemo(() => (dailyCalls ?? [])
-    .filter(call => !repFilter || call.userId === repFilter)
-    .sort((a, b) => b.sortTime - a.sortTime), [dailyCalls, repFilter]);
+  const allCallRows = useMemo(() => [...(dailyCalls ?? [])]
+    .sort((a, b) => b.sortTime - a.sortTime), [dailyCalls]);
+  const callRows = useMemo(() => allCallRows
+    .filter(call => !repFilter || call.userId === repFilter), [allCallRows, repFilter]);
 
   const selectDay = (nextDay) => {
     if (!nextDay || nextDay > today) return;
     setReportDate(nextDay === today ? null : nextDay);
     setPage(0);
+    setExportFeedback(null);
   };
 
   const reload = () => {
@@ -213,6 +219,78 @@ export default function InsideSalesDashboard() {
   const visiblePage = Math.min(page, lastPage);
   const dayLabel = DAY_FORMAT.format(calendarDate(day));
 
+  const handleReportExport = async format => {
+    setExportingReport(format);
+    setExportFeedback(null);
+    const reportTitle = 'Inside Sales Daily Report';
+    const filename = 'inside-sales-daily-report-' + day;
+    const reportRows = allCallRows.map(call => [
+      call.subject,
+      data.roster.get(call.userId)?.name || 'Unknown rep',
+      showCode(call.type, 'Unknown'),
+      showCode(call.result, 'Unclassified')
+    ]);
+    const sections = [
+      {
+        title: 'Daily summary',
+        headers: ['Metric', 'Value', 'Details'],
+        rows: [
+          ['Reporting date', dayLabel, ''],
+          ['Calls logged', total, (difference > 0 ? '+' : '') + difference + ' vs previous day'],
+          ['Reached', stats.outcomes[0], percent(stats.outcomes[0], total) + '% of calls'],
+          ['Active reps', stats.active, 'Of ' + data.roster.size + ' on the Inside Sales roster'],
+          ['Meetings booked', stats.booked, 'Calls marked Meeting Scheduled']
+        ]
+      },
+      {
+        title: 'Daily call volume',
+        headers: ['Date', 'Calls'],
+        rows: week.map(item => [item.label, item.total])
+      },
+      {
+        title: 'Call outcomes',
+        headers: ['Outcome', 'Calls', 'Share of calls'],
+        rows: OUTCOMES.map(({ label }, index) => [
+          label,
+          stats.outcomes[index],
+          percent(stats.outcomes[index], total) + '%'
+        ])
+      },
+      {
+        title: 'Rep contributions',
+        headers: ['Inside Sales rep', 'Calls', 'Reached', 'Booked', 'Share of calls'],
+        rows: stats.contributions.map(rep => [
+          rep.name,
+          rep.calls,
+          rep.reached,
+          rep.booked,
+          percent(rep.calls, total) + '%'
+        ])
+      },
+      {
+        title: 'Call log',
+        headers: ['Subject', 'Rep', 'Type', 'Result'],
+        rows: reportRows
+      }
+    ];
+    try {
+      if (format === 'pdf') {
+        await downloadReportPdf(filename, reportTitle, `Reporting date: ${dayLabel}`, sections);
+      } else {
+        downloadWorkbookXlsx(filename, sections.map(section => ({
+          name: section.title,
+          rows: [section.headers, ...section.rows]
+        })));
+      }
+      setExportFeedback({ message: `${format.toUpperCase()} download started.`, isError: false });
+    } catch (exportError) {
+      console.error(`Inside Sales daily report ${format.toUpperCase()} export failed:`, exportError);
+      setExportFeedback({ message: `${format.toUpperCase()} export failed. Try again.`, isError: true });
+    } finally {
+      setExportingReport('');
+    }
+  };
+
   return (
     <section aria-labelledby="inside-sales-heading" className="mx-auto max-w-[1440px] space-y-5 animate-fade">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -232,6 +310,23 @@ export default function InsideSalesDashboard() {
           <button type="button" aria-label="Next day" className={CONTROL} disabled={day >= today} onClick={() => selectDay(shiftDay(day, 1))}><ChevronRight size={17} /></button>
           <button type="button" className={CONTROL} onClick={() => selectDay(today)}>Today</button>
           <button type="button" aria-label="Refresh calls" title="Refresh calls" className={CONTROL} onClick={reload} disabled={!data && !error}><RefreshCw size={17} /></button>
+          <span className="mx-1 hidden h-7 border-l border-white/10 sm:block" aria-hidden="true" />
+          <button type="button" className={CONTROL + ' inline-flex items-center gap-2'} disabled={!data || Boolean(exportingReport)}
+            onClick={() => handleReportExport('pdf')}>
+            <Download size={15} aria-hidden="true" />
+            {exportingReport === 'pdf' ? 'Preparing PDF…' : 'Export PDF'}
+          </button>
+          <button type="button" className={CONTROL + ' inline-flex items-center gap-2'} disabled={!data || Boolean(exportingReport)}
+            onClick={() => handleReportExport('xlsx')}>
+            <FileSpreadsheet size={15} aria-hidden="true" />
+            {exportingReport === 'xlsx' ? 'Preparing Excel…' : 'Export Excel'}
+          </button>
+          {exportFeedback && (
+            <span role={exportFeedback.isError ? 'alert' : 'status'}
+              className={`basis-full text-right text-xs ${exportFeedback.isError ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {exportFeedback.message}
+            </span>
+          )}
         </div>
       </div>
 
@@ -297,9 +392,11 @@ export default function InsideSalesDashboard() {
           </div>
 
           <section aria-labelledby="inside-sales-contribution" className={PANEL + ' overflow-hidden'}>
-            <div className="px-5 pt-5 pb-4">
-              <h2 id="inside-sales-contribution" className="text-base font-bold text-white">Rep contributions</h2>
-              <p className="mt-1 text-xs text-slate-400">{dayLabel} · Select a rep to filter the call log below</p>
+            <div className="flex flex-wrap items-end justify-between gap-3 px-5 pt-5 pb-4">
+              <div>
+                <h2 id="inside-sales-contribution" className="text-base font-bold text-white">Rep contributions</h2>
+                <p className="mt-1 text-xs text-slate-400">{dayLabel} · Select a rep to filter the call log below</p>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[570px] text-left text-sm">

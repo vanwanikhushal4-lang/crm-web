@@ -173,13 +173,12 @@ async function downloadComponent(node, format) {
   const name = componentName(node);
   const capture = fullScrollCapture(node);
   const { width = node.offsetWidth, height = node.offsetHeight } = capture;
-  const options = { width, height, backgroundColor: EXPORT_BACKGROUND };
   let blob;
   try {
     const { toBlob, toSvg } = await import('html-to-image');
     blob = format === 'pdf'
-      ? await componentPdf(capture.node, options, toSvg)
-      : await toBlob(capture.node, { ...options, pixelRatio: rasterScale(width, height) });
+      ? await componentPdf(capture.node, { width, height, backgroundColor: EXPORT_BACKGROUND }, toSvg)
+      : await toBlob(capture.node, { width, height, backgroundColor: EXPORT_BACKGROUND, pixelRatio: rasterScale(width, height) });
   } finally {
     capture.dispose?.();
   }
@@ -333,9 +332,9 @@ export default function AdminComponentDownload({ contentRef }) {
               ref={index === 0 ? firstOptionRef : undefined}
               type="button"
               onClick={() => {
+                buttonRef.current?.focus();
                 setFormat(option);
                 setMode('select');
-                buttonRef.current?.focus();
               }}
               className="block w-full rounded-md px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-400"
             >
