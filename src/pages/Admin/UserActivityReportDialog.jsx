@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Download, FileSpreadsheet, X } from 'lucide-react';
 import { loadUserActivityReport, reportDateKey } from './userActivityReport';
 
 export default function UserActivityReportDialog({ user, onClose }) {
@@ -7,7 +7,7 @@ export default function UserActivityReportDialog({ user, onClose }) {
   const titleId = useId();
   const [mode, setMode] = useState('all');
   const today = reportDateKey(new Date());
-  const [isDownloading, setIsDownloading] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -18,29 +18,34 @@ export default function UserActivityReportDialog({ user, onClose }) {
 
   async function download(event) {
     event.preventDefault();
-    if (isDownloading) return;
+    if (exportingFormat) return;
     const dialog = dialogRef.current;
-    const dates = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const dates = new FormData(form);
+    const format = event.nativeEvent.submitter?.value || 'pdf';
     const period = mode === 'all' ? {} : { from: dates.get('from'), to: dates.get('to') };
     if (mode === 'range' && (!period.from || !period.to || period.from > period.to)) {
       setError('Choose a start date on or before the end date.');
       return;
     }
-    setIsDownloading(true);
+    setExportingFormat(format);
     setError('');
     try {
-      const [report, { downloadUserActivityPdf }] = await Promise.all([
-        loadUserActivityReport(user, period),
-        import('./userActivityReportPdf'),
-      ]);
+      const report = await loadUserActivityReport(user, period);
       if (!dialog.open || !dialog.isConnected) return;
-      await downloadUserActivityPdf(report);
+      if (format === 'xlsx') {
+        const { downloadUserActivityExcel } = await import('./userActivityReportXlsx');
+        downloadUserActivityExcel(report);
+      } else {
+        const { downloadUserActivityPdf } = await import('./userActivityReportPdf');
+        await downloadUserActivityPdf(report);
+      }
       onClose();
     } catch (failure) {
       console.error('User activity report export failed:', failure);
       setError(failure.cause ? failure.message : 'The report could not be generated. Try again.');
     } finally {
-      setIsDownloading(false);
+      setExportingFormat('');
     }
   }
 
@@ -63,7 +68,7 @@ export default function UserActivityReportDialog({ user, onClose }) {
       </div>
 
       <form onSubmit={download} className="space-y-4">
-        <fieldset disabled={isDownloading} className="space-y-3">
+        <fieldset disabled={Boolean(exportingFormat)} className="space-y-3">
           <legend className="mb-2 text-sm font-medium text-slate-200">Reporting period</legend>
           <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
             {[['all', 'All time'], ['range', 'Date range']].map(([value, label]) => (
@@ -89,14 +94,26 @@ export default function UserActivityReportDialog({ user, onClose }) {
         </fieldset>
 
         {error && <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
-        <div className="flex justify-end border-t border-white/10 pt-4">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 pt-4">
           <button
             type="submit"
-            disabled={isDownloading}
+            name="format"
+            value="pdf"
+            disabled={Boolean(exportingFormat)}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60"
           >
             <Download size={16} aria-hidden="true" />
-            {isDownloading ? 'Preparing PDF…' : 'Download PDF'}
+            {exportingFormat === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}
+          </button>
+          <button
+            type="submit"
+            name="format"
+            value="xlsx"
+            disabled={Boolean(exportingFormat)}
+            className="inline-flex items-center gap-2 rounded-lg border border-sky-400/40 bg-sky-500/10 px-4 py-2.5 text-sm font-semibold text-sky-100 transition hover:bg-sky-500/20 disabled:opacity-60"
+          >
+            <FileSpreadsheet size={16} aria-hidden="true" />
+            {exportingFormat === 'xlsx' ? 'Preparing Excel…' : 'Download Excel'}
           </button>
         </div>
       </form>
