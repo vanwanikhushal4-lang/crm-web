@@ -17,7 +17,9 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Download,
+  FileSpreadsheet
 } from 'lucide-react';
 import { 
   getAllLeads, 
@@ -28,6 +30,8 @@ import {
 } from '../../api/apiFunctions/Login/Login_api_function';
 import { fetchSalesPersonList, fetchInsideSalesList } from '../../api/Admin/SalespersonApi';
 import RunningNumber from '../../components/common/RunningNumber';
+import { downloadReportPdf } from '../../utils/pdfTableExport';
+import { downloadWorkbookXlsx } from '../../utils/xlsxExport';
 
 const PIPELINE_TABS = {
   DASHBOARD: { label: 'Dashboard Summary', Icon: TrendingUp },
@@ -287,6 +291,8 @@ export default function ChiefAdminLeadsDashboard() {
   const [salesPersonGroups, setSalesPersonGroups] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [exportingReport, setExportingReport] = useState('');
+  const [exportFeedback, setExportFeedback] = useState(null);
 
   // Card Expand States
   const [expandedLeads, setExpandedLeads] = useState({});
@@ -1283,6 +1289,127 @@ export default function ChiefAdminLeadsDashboard() {
   const filteredLeads = activeTab === 'DASHBOARD' ? [] : getFilteredList(activeTab);
   const { Icon: BadgeIcon, badge, color: themeColor, rgb: themeRgb } = PIPELINE_TABS[activeTab];
 
+  const handleOverviewExport = async format => {
+    setExportingReport(format);
+    setExportFeedback(null);
+    try {
+      const sortedLeads = [...mappedLeads].sort((a, b) => b.value - a.value);
+      const leadStatus = lead => lead.isWon ? 'Won'
+        : lead.isLost ? 'Lost'
+        : lead.isHot ? 'Hot'
+        : lead.isWarm ? 'Warm'
+        : 'Other';
+      const pipelineRows = sortedLeads.map(lead => [
+        lead.company,
+        lead.owner,
+        leadStatus(lead) + (lead.isClosingNextMonth ? ' · Closing next month' : ''),
+        formatValue(lead.value),
+        lead.contactName,
+        lead.product || lead.momData?.pitch_details?.product || '',
+        lead.expectedCloseDate || 'No date',
+        lead.stage || 'STAGE_UNASSIGNED'
+      ]);
+      const detailRows = sortedLeads.map(lead => [
+        lead.company,
+        lead.owner,
+        lead.leadSource || lead.leadData?.leadSource || '',
+        lead.email || lead.customerData?.email || '',
+        lead.phone || lead.customerData?.phone || '',
+        lead.notes || lead.momData?.notes || ''
+      ]);
+      const sections = [
+        {
+          title: 'Pipeline summary',
+          headers: ['Metric', 'Value', 'Details'],
+          rows: [
+            ['Reporting period', getMonthYearDisplayName(selectedDate), ''],
+            ['Representative filter', selectedRep, ''],
+            ['Grand total pipeline', formatValue(summary.grandTotal), `${summary.count} deals`],
+            ['Hot pipeline', formatValue(summary.hotTotal), `${hotLeads.length} leads`],
+            ['Warm pipeline', formatValue(summary.warmTotal), `${warmLeads.length} leads`],
+            ['Won pipeline', formatValue(summary.wonTotal), `${summary.wonCount} leads`],
+            ['Lost pipeline', formatValue(summary.lostTotal), `${summary.lostCount} leads`],
+            ['Deals target', `${targetMetrics.actualDeals} / ${targetMetrics.targetDeals}`, `${targetMetrics.dealsPct}%`],
+            ['Valuation target', `${formatValue(targetMetrics.actualValue)} / ${formatValue(targetMetrics.targetValue)}`, `${targetMetrics.valuePct}%`],
+            ['Selected representative pipeline', formatValue(currentOwnerData?.totalValue ?? 0), `${currentOwnerData?.totalDeals ?? 0} deals`],
+            ['Largest opportunity', currentOwnerData?.largestCompany || 'None', formatValue(currentOwnerData?.largestValue ?? 0)]
+          ]
+        },
+        {
+          title: 'Representative overview',
+          headers: ['Sales representative', 'Role', 'Deals owned', 'Total value'],
+          rows: ownershipSummary.map(rep => [
+            rep.owner,
+            getUserRole(rep.owner) || 'Unknown',
+            rep.totalDeals,
+            formatValue(rep.totalValue)
+          ])
+        },
+        {
+          title: 'Representative pipeline breakdown',
+          headers: ['Sales representative', 'Hot leads', 'Hot value', 'Warm leads', 'Warm value', 'Won leads', 'Won value', 'Lost leads', 'Lost value'],
+          rows: ownershipSummary.map(rep => [
+            rep.owner,
+            rep.hotDeals,
+            formatValue(rep.hotValue),
+            rep.warmDeals,
+            formatValue(rep.warmValue),
+            rep.wonDeals,
+            formatValue(rep.wonValue),
+            rep.lostDeals,
+            formatValue(rep.lostValue)
+          ])
+        },
+        {
+          title: 'Weekly pipeline trend',
+          headers: ['Week', 'Hot pipeline', 'Warm pipeline', 'Combined pipeline'],
+          rows: weeklyMetrics.map(week => [
+            week.name,
+            formatValue(week.hot),
+            formatValue(week.warm),
+            formatValue(week.hot + week.warm)
+          ])
+        },
+        {
+          title: 'Six-month pipeline growth',
+          headers: ['Month', 'Pipeline value', 'Cumulative value'],
+          rows: lastSixMonthsCumulative.map(month => [
+            month.date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+            formatValue(month.value),
+            formatValue(month.cumulativeValue)
+          ])
+        },
+        {
+          title: 'Pipeline leads',
+          headers: ['Company', 'Sales representative', 'Status', 'Value', 'Contact', 'Product', 'Expected close', 'Stage'],
+          rows: pipelineRows
+        },
+        {
+          title: 'Lead contacts and notes',
+          headers: ['Company', 'Sales representative', 'Lead source', 'Email', 'Phone', 'Notes'],
+          rows: detailRows
+        }
+      ];
+      const filename = 'leads-pipeline-report-' + getYearMonthString(selectedDate);
+      const subtitle = `Reporting period: ${getMonthYearDisplayName(selectedDate)} · Representative: ${selectedRep}`;
+
+      if (format === 'pdf') {
+        await downloadReportPdf(filename, 'Leads Pipeline Dashboard', subtitle, sections);
+      } else {
+        downloadWorkbookXlsx(filename, sections.map(section => ({
+          name: section.title,
+          rows: [section.headers, ...section.rows]
+        })));
+      }
+      setExportFeedback({ message: `${format.toUpperCase()} report download started.`, isError: false });
+    } catch (exportError) {
+      console.error(`Leads pipeline ${format.toUpperCase()} export failed:`, exportError);
+      setExportFeedback({ message: `${format.toUpperCase()} export failed. Try again.`, isError: true });
+    } finally {
+      setExportingReport('');
+    }
+  };
+
   return (
     <div className="animate-fade flex flex-col gap-6" style={{ width: '100%' }}>
       
@@ -1536,8 +1663,35 @@ export default function ChiefAdminLeadsDashboard() {
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary inline-flex items-center gap-2"
+            style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}
+            disabled={isLoading || Boolean(error) || Boolean(exportingReport)}
+            onClick={() => handleOverviewExport('pdf')}
+          >
+            <Download size={15} aria-hidden="true" />
+            {exportingReport === 'pdf' ? 'Preparing PDF…' : 'Export PDF'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary inline-flex items-center gap-2"
+            style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}
+            disabled={isLoading || Boolean(error) || Boolean(exportingReport)}
+            onClick={() => handleOverviewExport('xlsx')}
+          >
+            <FileSpreadsheet size={15} aria-hidden="true" />
+            {exportingReport === 'xlsx' ? 'Preparing Excel…' : 'Export Excel'}
+          </button>
         </div>
       </div>
+
+      {exportFeedback && (
+        <p role={exportFeedback.isError ? 'alert' : 'status'}
+          className={`text-right text-xs ${exportFeedback.isError ? 'text-rose-400' : 'text-emerald-400'}`}>
+          {exportFeedback.message}
+        </p>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center items-center flex-col gap-4" style={{ height: '400px' }}>

@@ -229,6 +229,19 @@ export const saveMeetingLog = async (payload) => {
   }
 };
 
+export const updateMeetingLog = async (id, payload) => {
+  try {
+    const res = await apiMethods.put(
+      `${CUSTOMER_MASTER_BASE_URL}/customerMaster/updateMeetingLog/${id}`,
+      payload
+    );
+    return res;
+  } catch (error) {
+    console.error('Update Meeting Log API Error:', error);
+    throw error;
+  }
+};
+
 export const saveOrUpdateCall = async (payload) => {
   try {
     const res = await apiMethods.post('/Call/saveOrUpdateCall', payload);
