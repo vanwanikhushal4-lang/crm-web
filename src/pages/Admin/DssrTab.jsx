@@ -44,6 +44,49 @@ import {
 import RunningNumber from '../../components/common/RunningNumber';
 import { downloadXlsx } from '../../utils/xlsxExport';
 
+// Keep ID-only activity hidden even when the user roster is unavailable.
+const EXCLUDED_DSSR_REP_IDS = new Set([
+  '2', '141', // Khushal Vanwani
+  '142', '155', '163', // Animesh Suryawanshi
+  '150', // Santhosh P
+]);
+const EXCLUDED_DSSR_REP_NAMES = new Set([
+  'khushal vanwani',
+  'khushal vanwani poc',
+  'poc',
+  'animesh suryavanshi',
+  'animesh suryawanshi',
+  'santosh p',
+  'santhosh p',
+  'shrinesh',
+]);
+
+const isExcludedDssrName = (name) => {
+  if (typeof name !== 'string') return false;
+  const normalized = name.toLowerCase().replace(/[()]/g, ' ').replace(/\./g, '').trim().replace(/\s+/g, ' ');
+  return EXCLUDED_DSSR_REP_NAMES.has(normalized) || normalized.startsWith('shrinesh ');
+};
+
+const getDssrRosterId = (user) => String(user.id ?? user.userId ?? user.user_id ?? '').trim();
+
+const getDssrRosterName = (user) => {
+  const first = String(user.firstName || user.firstname || user.first_name || '').trim();
+  const last = String(user.lastName || user.lastname || user.last_name || '').trim();
+  return `${first} ${last}`.trim() || user.fullName || user.name || user.userName || user.username || user.email || '';
+};
+
+const getDssrOwnerId = (item, isMeeting = false) => {
+  const fallbackId = isMeeting ? item.salesManagerId || item.createdById : item.createdById || item.salesManagerId;
+  return String(item.userId || item.user_id || item.user?.id || fallbackId ||
+    item.assignedToId || item.assignedTo?.id || item.assignedTo || '').trim();
+};
+
+const filterDssrActivity = (records, userMap, excludedIds, isMeeting = false) => records.filter((item) => {
+  const ownerId = getDssrOwnerId(item, isMeeting);
+  const ownerName = userMap[ownerId] || item.userName || item.createdByName || item.salesManagerName || item.ownerName;
+  return !excludedIds.has(ownerId) && !isExcludedDssrName(ownerName) && !isExcludedDssrName(ownerId);
+});
+
 // ==========================================
 // REUSABLE MAPPER FUNCTIONS
 // ==========================================
@@ -52,7 +95,7 @@ export const mapCallToCard = (item, userMap = {}, isTask = false) => {
   const rawDate = (isTask && (item.dueDate || item.due_date)) || item.createdDate || item.date || item.createdAt || item.callTime || item.startTime || item.timestamp || '';
   const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(rawDate));
   const parsedDate = rawDate ? new Date(isDateOnly ? `${rawDate}T00:00:00` : rawDate) : null;
-  const userIdStr = String(item.userId || item.createdById || item.salesManagerId || item.assignedTo || '');
+  const userIdStr = getDssrOwnerId(item);
   const repName = userMap[userIdStr] || item.userName || item.createdByName || item.salesManagerName || (userIdStr ? `Rep #${userIdStr}` : 'Sales Representative');
 
   const callType = (item.callType || item.type || (isTask ? 'TASK' : 'OUTGOING')).toUpperCase();
@@ -82,7 +125,7 @@ export const mapCallToCard = (item, userMap = {}, isTask = false) => {
 
 export const mapMeetingToCard = (item, userMap = {}) => {
   const rawDate = item.meetingDate || item.date || item.startTime || item.createdDate || '';
-  const userIdStr = String(item.userId || item.salesManagerId || item.createdById || '');
+  const userIdStr = getDssrOwnerId(item, true);
   const repName = userMap[userIdStr] || item.userName || item.salesManagerName || (userIdStr ? `Rep #${userIdStr}` : 'Sales Representative');
 
   return {
@@ -201,33 +244,25 @@ export default function DssrTab() {
       const usersArr = Array.isArray(usersRes?.data) ? usersRes.data : Array.isArray(usersRes) ? usersRes : [];
       const salesManagersArr = Array.isArray(salesManagersRes?.data) ? salesManagersRes.data : Array.isArray(salesManagersRes) ? salesManagersRes : [];
 
-      // Resolve user lookup map
-      const map = {};
-      usersArr.forEach((u) => {
-        const id = String(u.id ?? u.userId ?? '');
-        if (id) {
-          const firstName = String(u.firstName || u.firstname || u.first_name || '').trim();
-          const lastName = String(u.lastName || u.lastname || u.last_name || '').trim();
-          const fullName = `${firstName} ${lastName}`.trim() || u.name || u.username || u.email || `User #${id}`;
-          map[id] = fullName;
-        }
-      });
-      salesManagersArr.forEach((m) => {
-        const id = String(m.id ?? m.userId ?? '');
-        if (id && !map[id]) {
-          const firstName = String(m.firstName || m.firstname || m.first_name || '').trim();
-          const lastName = String(m.lastName || m.lastname || m.last_name || '').trim();
-          const fullName = `${firstName} ${lastName}`.trim() || m.name || m.username || m.email || `Manager #${id}`;
-          map[id] = fullName;
-        }
-      });
+      const map = Object.create(null);
+      const excludedIds = new Set(EXCLUDED_DSSR_REP_IDS);
+      for (const user of [...usersArr, ...salesManagersArr]) {
+        const id = getDssrRosterId(user);
+        const name = getDssrRosterName(user);
+        if (!id) continue;
+        if (isExcludedDssrName(name)) excludedIds.add(id);
+        map[id] ||= name;
+      }
 
-      setRawCalls(callsArr);
-      setRawTasks(tasksArr);
-      setRawMeetings(meetingsArr);
-      setUsers(usersArr);
-      setSalesManagers(salesManagersArr);
+      const isVisibleRep = (user) => !excludedIds.has(getDssrRosterId(user)) && !isExcludedDssrName(getDssrRosterName(user));
+      setRawCalls(filterDssrActivity(callsArr, map, excludedIds));
+      setRawTasks(filterDssrActivity(tasksArr, map, excludedIds));
+      setRawMeetings(filterDssrActivity(meetingsArr, map, excludedIds, true));
+      setUsers(usersArr.filter(isVisibleRep));
+      setSalesManagers(salesManagersArr.filter(isVisibleRep));
       setUserMap(map);
+      setSelectedUserFilter((selected) => excludedIds.has(selected) || isExcludedDssrName(selected) ? 'ALL' : selected);
+      setSelectedItemDetail((detail) => excludedIds.has(detail?.userId) || isExcludedDssrName(detail?.repName) ? null : detail);
     } catch (err) {
       console.error('Error fetching DSSR dataset:', err);
       setError('Failed to fetch DSSR data records. Please check network connection.');
