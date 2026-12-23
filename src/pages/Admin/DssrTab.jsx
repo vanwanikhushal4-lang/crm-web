@@ -57,6 +57,10 @@ export const mapCallToCard = (item, userMap = {}, isTask = false) => {
 
   const callType = (item.callType || item.type || (isTask ? 'TASK' : 'OUTGOING')).toUpperCase();
   const rawResult = (item.callResult || item.status || item.outcome || 'COMPLETED').toUpperCase();
+  const accountName = isTask
+    ? item.accountName || item.companyName || item.customerName || item.relatedTo || 'General Corporate'
+    : [item.companyName, item.accountName, item.customerName]
+        .find((name) => typeof name === 'string' && name.trim())?.trim() || '—';
 
   return {
     id: isTask ? `task_${item.id || Math.random()}` : `call_${item.id || Math.random()}`,
@@ -66,7 +70,7 @@ export const mapCallToCard = (item, userMap = {}, isTask = false) => {
     description: item.description || item.notes || item.remark || item.callResult || 'No detailed description provided.',
     callType,
     result: rawResult,
-    accountName: item.accountName || item.companyName || item.customerName || item.relatedTo || 'General Corporate',
+    accountName,
     contactPerson: item.contactPerson || item.personName || item.name || '',
     repName,
     userId: userIdStr,
