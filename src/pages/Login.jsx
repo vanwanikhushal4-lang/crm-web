@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { LogIn, User, Lock, ArrowRight, TrendingUp, AlertCircle, X } from 'lucide-react';
 import { loginUser } from '../api/apiFunctions/Login/Login_api_function';
+import { getRoleHome } from '../utils/roleHome';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -11,6 +12,7 @@ export default function Login() {
   const [isAssembled, setIsAssembled] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   // Auto-dismiss toast notification after 5 seconds
   useEffect(() => {
@@ -92,20 +94,7 @@ export default function Login() {
         localStorage.setItem('userName', fullName);
       }
 
-      const normalizeRole = (v) => String(v || '').toLowerCase().replace(/\s+/g, '').replace(/_/g, '');
-      const effectiveRole = normalizeRole(roleRaw || roleType || '');
-      
-      const isChiefAdmin = effectiveRole.includes("chiefadmin");
-      const isAdmin = effectiveRole.includes("admin") && !isChiefAdmin;
-      const isOutsider = effectiveRole.includes("outsider");
-
-      if (isChiefAdmin || isAdmin) {
-        navigate('/admin');
-      } else if (isOutsider) {
-        navigate('/outsider');
-      } else {
-        navigate('/sales');
-      }
+      navigate(getRoleHome(roleRaw || roleType));
       
     } catch (err) {
       console.error('Login Exception Error:', err);
@@ -227,7 +216,9 @@ export default function Login() {
           </div>
           
           <h1 className="text-3xl font-bold text-white tracking-tight">Welcome Back</h1>
-          <p className="text-slate-400 text-sm mt-3 font-medium">Sign in to BizDrive CRM</p>
+          <p className="text-slate-400 text-sm mt-3 font-medium">
+            {state?.adminSignIn ? 'Sign in with an admin account to view team activity.' : 'Sign in to BizDrive CRM'}
+          </p>
         </div>
 
         <form onSubmit={handleLogin} className="flex flex-col gap-5">
