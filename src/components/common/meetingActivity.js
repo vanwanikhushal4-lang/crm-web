@@ -102,14 +102,57 @@ export function buildMeetingActivities(meetings, moms, customers) {
   })).sort((a, b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
 }
 
-export function getSavedMomFields(mom) {
+const productKey = product => String(product?.id ?? product?.productId ?? product?.product_id ?? product?.productSuitId ?? '').trim();
+const productName = product => [product?.name, product?.label, product?.productName, product?.product_name]
+  .find(name => typeof name === 'string' && name.trim())?.trim();
+
+export function buildProductNameLookup(response) {
+  const products = [response, response?.data, response?.data?.data, response?.data?.content, response?.content]
+    .find(Array.isArray) ?? [];
+  const names = new Map();
+  for (const product of products) {
+    const key = productKey(product);
+    const name = productName(product);
+    if (key && name) names.set(key, name);
+  }
+  return names;
+}
+
+function pitchedProductItems(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string') return [value];
+  const text = value.trim();
+  if (text.startsWith('[') && text.endsWith(']')) {
+    try {
+      const list = JSON.parse(text);
+      if (Array.isArray(list)) return list;
+    } catch {
+      // Older records can contain plain comma-separated values.
+    }
+  }
+  return text.split(',');
+}
+
+function formatPitchedProducts(value, productNames) {
+  return pitchedProductItems(value).map(product => {
+    if (product == null) return '';
+    if (typeof product === 'object') {
+      const key = productKey(product);
+      return productNames?.get(key) || productName(product) || (key ? `Product #${key}` : '');
+    }
+    const text = String(product).trim();
+    return productNames?.get(text) || (/^\d+$/.test(text) ? `Product #${text}` : text);
+  }).filter(Boolean).join(', ');
+}
+
+export function getSavedMomFields(mom, productNames) {
   const pitch = mom.pitch_details || {};
   const outcome = mom.outcome || {};
   const history = mom.competition_and_history || {};
   const products = pitch.products_pitched || mom.products_pitched || mom.productsPitched || mom.product_pitch;
   return {
     notes: outcome.notes || mom.notes || mom.momDescription || mom.momDetails || mom.minutesOfMeeting,
-    products: Array.isArray(products) ? products.join(', ') : products,
+    products: formatPitchedProducts(products, productNames),
     budget: pitch.budget ?? mom.budget,
     timeline: pitch.timeline || mom.timeline,
     leadType: pitch.lead_type || mom.lead_type || mom.leadType,
