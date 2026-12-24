@@ -1,9 +1,9 @@
 import {
   getAllCustomerDetails, getAllLeads, getAllMeetingLogs, getAllMomDetails,
-  getCalls, getCompanies, getPlannedMeetingsByUserId,
+  getCalls, getCompanies, getAllProducts, getPlannedMeetingsByUserId,
 } from '../../api/apiFunctions/Login/Login_api_function';
 import { fetchAllMeetingCheckIns } from '../../api/Admin/SalesActivityDaily';
-import { buildMeetingActivities, getSavedMomFields, savedMomId } from '../../components/common/meetingActivity';
+import { buildMeetingActivities, buildProductNameLookup, getSavedMomFields, savedMomId } from '../../components/common/meetingActivity';
 
 const timeZone = 'Asia/Kolkata';
 const dateKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone, day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -75,12 +75,14 @@ const companyOf = record => record?.companyName || record?.company || record?.ac
 
 export async function loadUserActivityReport(user, period) {
   const repId = id(user.id);
-  const [leads, logs, moms, calls, customers, companies, checkIns] = await Promise.all([
+  const [leads, logs, moms, calls, customers, companies, checkIns, products] = await Promise.all([
     loadList('leads', getAllLeads), loadList('meeting logs', getAllMeetingLogs),
     loadList('meeting minutes', getAllMomDetails), loadList('calls', getCalls),
     loadList('customers', getAllCustomerDetails), loadList('companies', getCompanies),
     loadList('meeting check-ins', fetchAllMeetingCheckIns),
+    getAllProducts().catch(() => null),
   ]);
+  const productNames = buildProductNameLookup(products);
   const now = new Date();
   const companiesById = new Map(companies.map(company => [id(company.id), company.name]));
   const customerDetails = customers.map(customer => ({
@@ -148,7 +150,7 @@ export async function loadUserActivityReport(user, period) {
       location: meeting?.locationName || meeting?.location || meeting?.companyAddress,
       time: timeLabel(reportDate(meeting?.startTime, meeting?.start_time)),
       endTime: timeLabel(reportDate(meeting?.endTime, meeting?.end_time)),
-      minutes: activity.moms.map(item => getSavedMomFields(item.mom)),
+      minutes: activity.moms.map(item => getSavedMomFields(item.mom, productNames)),
     };
   });
 

@@ -52,7 +52,7 @@ import {
   getAllProducts,
   getAllMomDetailsByCurrentUser
 } from '../../api/apiFunctions/Login/Login_api_function';
-import { activityDate, buildMeetingActivities, getSavedMomFields } from '../common/meetingActivity';
+import { activityDate, buildMeetingActivities, buildProductNameLookup, getSavedMomFields } from '../common/meetingActivity';
 import SavedMomDetails from '../common/SavedMomDetails';
 
 const VIRTUAL_MEETING_LOCATION = 'Virtual';
@@ -107,7 +107,7 @@ function areSameMeeting(first, second) {
   );
 }
 
-function MeetingActivityCard({ activity, onOpen, onEdit, onDelete, deletingMeetingId, statusUnavailable }) {
+function MeetingActivityCard({ activity, productNames, onOpen, onEdit, onDelete, deletingMeetingId, statusUnavailable }) {
   const { meeting, company, contact, moms, isMomCompleted } = activity;
   const meetingLogId = meeting?.meetingLogId || meeting?.meeting_log_id || meeting?.logId || meeting?.log_id || meeting?.id;
   const startTime = activityDate(meeting?.startTime || meeting?.start_time);
@@ -162,7 +162,7 @@ function MeetingActivityCard({ activity, onOpen, onEdit, onDelete, deletingMeeti
           <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-blue-300 hover:bg-slate-800/50 focus-visible:outline-2 focus-visible:outline-blue-400">
             {moms.length === 1 ? 'View MOM' : `View ${moms.length} MOMs`}
           </summary>
-          <SavedMomDetails entries={moms} />
+          <SavedMomDetails entries={moms} productNames={productNames} />
         </details>
       )}
     </article>
@@ -380,6 +380,7 @@ export default function CalendarTab({ title = 'Activity' }) {
   // MOM Form state (inside Action Overlay)
   const [momNotes, setMomNotes] = useState('');
   const [productsCatalog, setProductsCatalog] = useState([]);
+  const productNames = useMemo(() => buildProductNameLookup(productsCatalog), [productsCatalog]);
   const [momForm, setMomForm] = useState({
     productsPitched: [],
     budget: '',
@@ -1401,7 +1402,7 @@ export default function CalendarTab({ title = 'Activity' }) {
 
   const activityQuery = searchQuery.trim().toLowerCase();
   const matchingMeetingActivities = meetingActivities.filter(({ company, contact, moms }) =>
-    [company, contact, ...moms.flatMap(({ mom }) => Object.values(getSavedMomFields(mom)))]
+    [company, contact, ...moms.flatMap(({ mom }) => Object.values(getSavedMomFields(mom, productNames)))]
       .some(value => String(value ?? '').toLowerCase().includes(activityQuery))
   );
   const displayMeetings = matchingMeetingActivities.filter(activity =>
@@ -1648,7 +1649,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                   </p>
                 )}
                 {displayMeetings.map(activity => (
-                  <MeetingActivityCard key={activity.key} activity={activity} onOpen={openMeetingActions}
+                  <MeetingActivityCard key={activity.key} activity={activity} productNames={productNames} onOpen={openMeetingActions}
                     onEdit={handleOpenEditMeeting} onDelete={handleDeleteMeeting} deletingMeetingId={deletingMeetingId}
                     statusUnavailable={isLoading || meetingLoadError} />
                 ))}
@@ -1663,7 +1664,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                       Completed MOMs without a date ({undatedMoms.length})
                     </summary>
                     <div className="space-y-3 px-3 pb-3">
-                      {undatedMoms.map(activity => <MeetingActivityCard key={activity.key} activity={activity} />)}
+                      {undatedMoms.map(activity => <MeetingActivityCard key={activity.key} activity={activity} productNames={productNames} />)}
                     </div>
                   </details>
                 )}

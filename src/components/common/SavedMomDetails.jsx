@@ -1,8 +1,8 @@
 import { activityDate, getSavedMomFields } from './meetingActivity';
 
-export default function SavedMomDetails({ entries }) {
+export default function SavedMomDetails({ entries, productNames }) {
   return entries.map(({ key, mom, date }) => {
-    const { notes, products, budget, timeline, leadType, nextStep, followUp, blockers } = getSavedMomFields(mom);
+    const { notes, products, budget, timeline, leadType, nextStep, followUp, blockers } = getSavedMomFields(mom, productNames);
     const followUpDay = activityDate(followUp);
     const fields = [
       ['Next step', nextStep],

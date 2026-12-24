@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { fetchSalesPersonList, fetchInsideSalesList, fetchSalesPersonActivity, fetchMOMDetails, fetchTaskLogs, fetchCalls, fetchCompanies, fetchCustomers, fetchMeetingLogs } from '../../api/Admin/SalespersonApi';
+import { getAllProducts } from '../../api/apiFunctions/Login/Login_api_function';
 import { User, Calendar, MapPin, Search, ChevronRight, Activity, Phone, CheckSquare, Users, ChevronLeft, CheckCircle2, Clock } from 'lucide-react';
 import SavedMomDetails from '../../components/common/SavedMomDetails';
-import { buildMeetingActivities, savedMomId } from '../../components/common/meetingActivity';
+import { buildMeetingActivities, buildProductNameLookup, savedMomId } from '../../components/common/meetingActivity';
 
 export default function SalespersonActivity() {
   const [salespersons, setSalespersons] = useState([]);
@@ -18,6 +19,7 @@ export default function SalespersonActivity() {
   
   const [customerMap, setCustomerMap] = useState({});
   const [companyMap, setCompanyMap] = useState({});
+  const [productNames, setProductNames] = useState(undefined);
 
   const [isLoadingUsers, setIsLoadingUsers] = useState(true);
   const [isLoadingActivity, setIsLoadingActivity] = useState(false);
@@ -50,10 +52,12 @@ export default function SalespersonActivity() {
 
   const loadLookups = async () => {
     try {
-      const [compRes, custRes] = await Promise.all([
+      const [compRes, custRes, productRes] = await Promise.all([
         fetchCompanies().catch(() => null),
-        fetchCustomers().catch(() => null)
+        fetchCustomers().catch(() => null),
+        getAllProducts().catch(() => null)
       ]);
+      setProductNames(buildProductNameLookup(productRes));
       const extract = (res) => {
         const d = res?.data?.data || res?.data || res || [];
         return Array.isArray(d) ? d : [];
@@ -593,7 +597,7 @@ export default function SalespersonActivity() {
                                     <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-blue-300 hover:bg-slate-800/50 focus-visible:outline-2 focus-visible:outline-blue-400">
                                       {moms.length === 1 ? "View MOM" : "View " + moms.length + " MOMs"}
                                     </summary>
-                                    <SavedMomDetails entries={moms} />
+                                    <SavedMomDetails entries={moms} productNames={productNames} />
                                   </details>
                                 )}
                                 {isMomCompleted && !moms.length && (
