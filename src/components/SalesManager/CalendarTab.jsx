@@ -334,6 +334,8 @@ export default function CalendarTab({ title = 'Activity' }) {
   // Form input states
   // Meeting Log
   const [meetingForm, setMeetingForm] = useState(emptyMeetingForm);
+  const [isSavingMeeting, setIsSavingMeeting] = useState(false);
+  const [isSubmittingMom, setIsSubmittingMom] = useState(false);
   const [isResolvingLocation, setIsResolvingLocation] = useState(false);
   const [geoLocation, setGeoLocation] = useState('Location unavailable');
   const [showMomForm, setShowMomForm] = useState(false);
@@ -741,13 +743,20 @@ export default function CalendarTab({ title = 'Activity' }) {
   const handleCompanyChange = (val) => {
     setCompanySearch(val);
     setMeetingForm((prev) => ({ ...prev, companyName: val }));
-    if (val.trim().length > 1) {
-      // Find matches in customer database
-      const matches = customers.filter(
-        (c) =>
-          (c.companyName && c.companyName.toLowerCase().includes(val.toLowerCase())) ||
-          (c.name && c.name.toLowerCase().includes(val.toLowerCase()))
-      );
+    const query = val.trim().toLowerCase();
+    if (query.length > 1) {
+      // Find unique matching company names in customer database
+      const seen = new Set();
+      const matches = [];
+      for (const c of customers) {
+        const company = getCustomerCompanyName(c) || (typeof c?.name === 'string' ? c.name.trim() : '');
+        const nameMatch = typeof c?.name === 'string' && c.name.toLowerCase().includes(query);
+        if (!company || (!company.toLowerCase().includes(query) && !nameMatch)) continue;
+        const key = company.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        matches.push(company);
+      }
       setSuggestedCompanies(matches);
     } else {
       setSuggestedCompanies([]);
@@ -767,14 +776,25 @@ export default function CalendarTab({ title = 'Activity' }) {
     }
   };
 
-  const selectCompany = (cust) => {
+  const selectCompany = (companyName) => {
+    const key = companyName.trim().toLowerCase();
+    const matchingCustomers = customers.filter(
+      (c) => (getCustomerCompanyName(c) || (typeof c?.name === 'string' ? c.name.trim() : '')).toLowerCase() === key
+    );
+    const singleCustomer = matchingCustomers.length === 1 ? matchingCustomers[0] : null;
+    const rawContactName = singleCustomer
+      ? (singleCustomer.contactPerson || singleCustomer.contactPersonName || singleCustomer.name || '').trim()
+      : '';
+    const autoFillContact = rawContactName && rawContactName.toLowerCase() !== key ? rawContactName : '';
     setMeetingForm((prev) => ({
       ...prev,
-      companyName: cust.companyName || cust.name || '',
-      contactPersonName: cust.contactPerson || cust.name || ''
+      companyName,
+      ...(autoFillContact ? { contactPersonName: autoFillContact } : {})
     }));
-    setCompanySearch(cust.companyName || cust.name || '');
-    setContactSearch(cust.contactPerson || cust.name || '');
+    setCompanySearch(companyName);
+    if (autoFillContact) {
+      setContactSearch(autoFillContact);
+    }
     setSuggestedCompanies([]);
   };
 
@@ -816,6 +836,8 @@ export default function CalendarTab({ title = 'Activity' }) {
 
   const handleSaveMeeting = async (e) => {
     e.preventDefault();
+    if (isSavingMeeting) return;
+    setIsSavingMeeting(true);
     try {
       const payload = {
         companyName: meetingForm.companyName,
@@ -841,6 +863,8 @@ export default function CalendarTab({ title = 'Activity' }) {
       console.error('Error response:', error?.response);
       console.error('Error data:', error?.response?.data);
       alert('Error saving meeting: ' + (error?.response?.data?.message || error?.response?.data?.error || error.message));
+    } finally {
+      setIsSavingMeeting(false);
     }
   };
 
@@ -1258,6 +1282,8 @@ export default function CalendarTab({ title = 'Activity' }) {
   // Submit MOM form details
   const handleMOMSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmittingMom) return;
+    setIsSubmittingMom(true);
     try {
       const payload = {
         account_id: String(selectedMeeting?.customerId || ''),
@@ -1312,6 +1338,8 @@ export default function CalendarTab({ title = 'Activity' }) {
       fetchData(); // Refresh data to display the update
     } catch (error) {
       alert('MOM Submission failed: ' + (error?.response?.data?.message || error.message));
+    } finally {
+      setIsSubmittingMom(false);
     }
   };
 
@@ -2132,7 +2160,7 @@ export default function CalendarTab({ title = 'Activity' }) {
       {showMeetingModal && (
         <div
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
+            if (e.target === e.currentTarget && !isSavingMeeting) {
               setShowMeetingModal(false);
               setCompanySearch('');
               setContactSearch('');
@@ -2150,6 +2178,8 @@ export default function CalendarTab({ title = 'Activity' }) {
             <div className="flex justify-between items-center border-b border-white/5 pb-4">
               <h3 className="text-base font-bold text-slate-100">Log Customer Meeting</h3>
               <button
+                type="button"
+                disabled={isSavingMeeting}
                 onClick={() => {
                   setShowMeetingModal(false);
                   setCompanySearch('');
@@ -2157,7 +2187,7 @@ export default function CalendarTab({ title = 'Activity' }) {
                   setSuggestedCompanies([]);
                   setSuggestedContacts([]);
                 }}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-white disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2179,13 +2209,13 @@ export default function CalendarTab({ title = 'Activity' }) {
                 
                 {suggestedCompanies.length > 0 && (
                   <ul className="absolute z-10 w-full mt-1 bg-slate-900 border border-white/10 rounded-lg max-h-40 overflow-y-auto shadow-2xl divide-y divide-white/5">
-                    {suggestedCompanies.map((c) => (
+                    {suggestedCompanies.map((companyName) => (
                       <li
-                        key={c.id}
-                        onClick={() => selectCompany(c)}
+                        key={companyName}
+                        onClick={() => selectCompany(companyName)}
                         className="px-4 py-2.5 hover:bg-slate-800 text-xs cursor-pointer text-slate-300 hover:text-white"
                       >
-                        {c.companyName || c.name} {c.contactPerson ? `(${c.contactPerson})` : ''}
+                        {companyName}
                       </li>
                     ))}
                   </ul>
@@ -2272,9 +2302,11 @@ export default function CalendarTab({ title = 'Activity' }) {
 
               <button
                 type="submit"
-                className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold shadow-lg transition-all"
+                disabled={isSavingMeeting}
+                className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold shadow-lg transition-all flex items-center justify-center gap-2"
               >
-                SAVE MEETING LOG
+                {isSavingMeeting && <Loader className="h-4 w-4 animate-spin" />}
+                <span>{isSavingMeeting ? 'SAVING MEETING...' : 'SAVE MEETING LOG'}</span>
               </button>
 
             </form>
@@ -2742,7 +2774,7 @@ export default function CalendarTab({ title = 'Activity' }) {
       {/* OVERLAY: MEETING CORE ACTIONS OVERLAY */}
       {showActionOverlay && selectedMeeting && (
         <div
-          onClick={e => { if (e.target === e.currentTarget) closeMeetingActions(); }}
+          onClick={e => { if (e.target === e.currentTarget && !isSubmittingMom) closeMeetingActions(); }}
           className="fixed inset-0 z-50 bg-[#070b13]/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
         >
           <div
@@ -2760,8 +2792,10 @@ export default function CalendarTab({ title = 'Activity' }) {
                 </p>
               </div>
               <button
+                type="button"
+                disabled={isSubmittingMom}
                 onClick={closeMeetingActions}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-white disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -3067,9 +3101,11 @@ export default function CalendarTab({ title = 'Activity' }) {
                   <div>
                     <button
                       type="submit"
-                      className="w-full rounded-lg bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md transition-all hover:bg-indigo-500 hover:shadow-lg"
+                      disabled={isSubmittingMom}
+                      className="w-full rounded-lg bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md transition-all hover:bg-indigo-500 hover:shadow-lg disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                     >
-                      SUBMIT MOM DETAILS
+                      {isSubmittingMom && <Loader className="h-4 w-4 animate-spin" />}
+                      <span>{isSubmittingMom ? 'SUBMITTING MOM...' : 'SUBMIT MOM DETAILS'}</span>
                     </button>
                   </div>
                 </form>

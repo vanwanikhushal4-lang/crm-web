@@ -5,7 +5,7 @@ import { User, Calendar, MapPin, Search, ChevronRight, Activity, Phone, CheckSqu
 import SavedMomDetails from '../../components/common/SavedMomDetails';
 import { buildMeetingActivities, buildProductNameLookup, savedMomId } from '../../components/common/meetingActivity';
 
-export default function SalespersonActivity() {
+export default function SalespersonActivity({ initialSelectedUser = null }) {
   const [salespersons, setSalespersons] = useState([]);
   const [filteredSalespersons, setFilteredSalespersons] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,6 +25,7 @@ export default function SalespersonActivity() {
   const [isLoadingActivity, setIsLoadingActivity] = useState(false);
   const [meetingLoadError, setMeetingLoadError] = useState(false);
   const activityRequestRef = useRef(0);
+  const appliedInitialUserRef = useRef(null);
   const timelineRef = useRef(null);
 
   const [selectedDateStr, setSelectedDateStr] = useState(() => {
@@ -200,6 +201,20 @@ export default function SalespersonActivity() {
       if (requestId === activityRequestRef.current) setIsLoadingActivity(false);
     }
   };
+
+  useEffect(() => {
+    if (!initialSelectedUser || isLoadingUsers) return;
+    const targetId = String(
+      initialSelectedUser.id ?? initialSelectedUser.userId ?? initialSelectedUser.salesPersonId ?? initialSelectedUser.salespersonId ?? ''
+    ).trim();
+    if (!targetId || appliedInitialUserRef.current === targetId) return;
+    appliedInitialUserRef.current = targetId;
+    const matchedUser = salespersons.find((user) => {
+      const uid = String(user.id ?? user.userId ?? user.salesPersonId ?? user.salespersonId ?? '').trim();
+      return uid === targetId;
+    });
+    handleSelectUser(matchedUser || initialSelectedUser);
+  }, [initialSelectedUser, isLoadingUsers, salespersons]);
 
   const getRepName = (user) => {
     const fName = user?.firstname || user?.firstName || '';

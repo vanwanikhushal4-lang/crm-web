@@ -37,11 +37,20 @@ import {
   getCalls,
   getTaskLogs,
   getAllMeetingLogs,
+  getAllMomDetails,
+  getAllProducts,
   getAllUsers,
   getSalesManagers
 } from '../../api/apiFunctions/Login/Login_api_function';
 
 import RunningNumber from '../../components/common/RunningNumber';
+import SavedMomDetails from '../../components/common/SavedMomDetails';
+import {
+  buildMeetingActivities,
+  buildProductNameLookup,
+  getSavedMomFields,
+  savedMomId,
+} from '../../components/common/meetingActivity';
 import { downloadXlsx } from '../../utils/xlsxExport';
 
 // Keep ID-only activity hidden even when the user roster is unavailable.
@@ -123,10 +132,39 @@ export const mapCallToCard = (item, userMap = {}, isTask = false) => {
   };
 };
 
-export const mapMeetingToCard = (item, userMap = {}) => {
+const extractApiList = (response) =>
+  [response, response?.data, response?.response, response?.data?.content, response?.data?.data, response?.content].find(Array.isArray) || [];
+
+const buildMomSummaryText = (item, momEntries = [], productNames) => {
+  if (momEntries.length > 0) {
+    const summaries = momEntries.map(({ mom }) => {
+      const fields = getSavedMomFields(mom, productNames);
+      const notes = typeof fields.notes === 'string' ? fields.notes.trim() : '';
+      if (notes) return notes;
+      return [
+        fields.nextStep && `Next step: ${fields.nextStep}`,
+        fields.products && `Products: ${fields.products}`,
+        fields.leadType && `Lead type: ${fields.leadType}`,
+        fields.budget && `Budget: ${fields.budget}`,
+        fields.timeline && `Timeline: ${fields.timeline}`,
+        fields.blockers && `Blockers: ${fields.blockers}`,
+      ].filter(Boolean).join(' • ');
+    }).filter(Boolean);
+    if (summaries.length > 0) return summaries.join('\n\n');
+    return 'MOM submitted (no discussion notes entered).';
+  }
+  const directText = [item.momDetails, item.momDescription, item.minutesOfMeeting, item.notes, item.description]
+    .find((val) => typeof val === 'string' && val.trim());
+  if (directText) return directText.trim();
+  if (savedMomId(item)) return 'MOM submitted (details unavailable).';
+  return 'No MOM details entered.';
+};
+
+export const mapMeetingToCard = (item, userMap = {}, momEntries = [], productNames) => {
   const rawDate = item.meetingDate || item.date || item.startTime || item.createdDate || '';
   const userIdStr = getDssrOwnerId(item, true);
   const repName = userMap[userIdStr] || item.userName || item.salesManagerName || (userIdStr ? `Rep #${userIdStr}` : 'Sales Representative');
+  const momText = buildMomSummaryText(item, momEntries, productNames);
 
   return {
     id: `meeting_${item.id || Math.random()}`,
@@ -136,7 +174,9 @@ export const mapMeetingToCard = (item, userMap = {}) => {
     location: item.locationName || item.address || item.location || 'Client Location',
     startTime: item.startTime || '',
     endTime: item.endTime || '',
-    momText: item.momDetails || item.minutesOfMeeting || item.notes || item.description || 'No MOM details entered.',
+    momText,
+    momEntries,
+    hasMom: momEntries.length > 0 || Boolean(savedMomId(item)),
     repName,
     userId: userIdStr,
     rawDate,
@@ -144,17 +184,29 @@ export const mapMeetingToCard = (item, userMap = {}) => {
   };
 };
 
+const DASHBOARD_DATE_FILTERS = [
+  { value: 'TODAY', label: 'Today' },
+  { value: 'YESTERDAY', label: 'Yesterday' },
+  { value: 'THIS_MONTH', label: 'This Month' },
+  { value: 'ALL', label: 'All Time' },
+];
+
 // Date range matching helper
 const matchesDateFilter = (rawDate, filterKey) => {
-  if (filterKey === 'ALL' || !rawDate) return true;
-  const itemDate = new Date(rawDate);
-  if (isNaN(itemDate.getTime())) return true;
+  if (filterKey === 'ALL') return true;
+  if (!rawDate) return false;
+  const dateText = String(rawDate).trim();
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateText);
+  const itemDate = new Date(isDateOnly ? `${dateText}T00:00:00` : rawDate);
+  if (isNaN(itemDate.getTime())) return false;
 
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
 
   if (filterKey === 'TODAY') {
-    return itemDate >= today;
+    return itemDate >= today && itemDate < tomorrow;
   }
   if (filterKey === 'YESTERDAY') {
     const yesterday = new Date(today);
@@ -164,11 +216,14 @@ const matchesDateFilter = (rawDate, filterKey) => {
   if (filterKey === 'THIS_WEEK') {
     const startOfWeek = new Date(today);
     startOfWeek.setDate(today.getDate() - today.getDay());
-    return itemDate >= startOfWeek;
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(endOfWeek.getDate() + 7);
+    return itemDate >= startOfWeek && itemDate < endOfWeek;
   }
   if (filterKey === 'THIS_MONTH') {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    return itemDate >= startOfMonth;
+    const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return itemDate >= startOfMonth && itemDate < startOfNextMonth;
   }
   return true;
 };
@@ -181,6 +236,8 @@ export default function DssrTab() {
   const [rawCalls, setRawCalls] = useState([]);
   const [rawTasks, setRawTasks] = useState([]);
   const [rawMeetings, setRawMeetings] = useState([]);
+  const [rawMoms, setRawMoms] = useState([]);
+  const [productNames, setProductNames] = useState(() => new Map());
   const [users, setUsers] = useState([]);
   const [salesManagers, setSalesManagers] = useState([]);
   const [userMap, setUserMap] = useState({});
@@ -191,7 +248,7 @@ export default function DssrTab() {
 
   // Filters & Controls state
   const [searchQuery, setSearchQuery] = useState('');
-  const [dateFilter, setDateFilter] = useState('ALL'); // 'ALL' | 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'THIS_MONTH'
+  const [dateFilter, setDateFilter] = useState('TODAY'); // 'ALL' | 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'THIS_MONTH'
   const [selectedUserFilter, setSelectedUserFilter] = useState('ALL');
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL'); // 'ALL' | 'SALES_MANAGER' | 'OUTSIDER'
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
@@ -230,19 +287,22 @@ export default function DssrTab() {
     setIsLoading(true);
     setError(null);
     try {
-      const [callsRes, tasksRes, meetingsRes, usersRes, salesManagersRes] = await Promise.all([
+      const [callsRes, tasksRes, meetingsRes, momsRes, productsRes, usersRes, salesManagersRes] = await Promise.all([
         getCalls().catch((err) => { console.error('getCalls error', err); return []; }),
         getTaskLogs().catch((err) => { console.error('getTaskLogs error', err); return []; }),
         getAllMeetingLogs().catch((err) => { console.error('getAllMeetingLogs error', err); return []; }),
+        getAllMomDetails().catch((err) => { console.error('getAllMomDetails error', err); return []; }),
+        getAllProducts().catch((err) => { console.error('getAllProducts error', err); return null; }),
         getAllUsers().catch((err) => { console.error('getAllUsers error', err); return []; }),
         getSalesManagers().catch((err) => { console.error('getSalesManagers error', err); return []; })
       ]);
 
-      const callsArr = Array.isArray(callsRes?.data) ? callsRes.data : Array.isArray(callsRes) ? callsRes : [];
-      const tasksArr = Array.isArray(tasksRes?.data) ? tasksRes.data : Array.isArray(tasksRes) ? tasksRes : [];
-      const meetingsArr = Array.isArray(meetingsRes?.data) ? meetingsRes.data : Array.isArray(meetingsRes) ? meetingsRes : [];
-      const usersArr = Array.isArray(usersRes?.data) ? usersRes.data : Array.isArray(usersRes) ? usersRes : [];
-      const salesManagersArr = Array.isArray(salesManagersRes?.data) ? salesManagersRes.data : Array.isArray(salesManagersRes) ? salesManagersRes : [];
+      const callsArr = extractApiList(callsRes);
+      const tasksArr = extractApiList(tasksRes);
+      const meetingsArr = extractApiList(meetingsRes);
+      const momsArr = extractApiList(momsRes);
+      const usersArr = extractApiList(usersRes);
+      const salesManagersArr = extractApiList(salesManagersRes);
 
       const map = Object.create(null);
       const excludedIds = new Set(EXCLUDED_DSSR_REP_IDS);
@@ -258,6 +318,8 @@ export default function DssrTab() {
       setRawCalls(filterDssrActivity(callsArr, map, excludedIds));
       setRawTasks(filterDssrActivity(tasksArr, map, excludedIds));
       setRawMeetings(filterDssrActivity(meetingsArr, map, excludedIds, true));
+      setRawMoms(momsArr);
+      setProductNames(buildProductNameLookup(productsRes));
       setUsers(usersArr.filter(isVisibleRep));
       setSalesManagers(salesManagersArr.filter(isVisibleRep));
       setUserMap(map);
@@ -291,8 +353,13 @@ export default function DssrTab() {
 
   // Meeting Cards
   const allMeetingCards = useMemo(() => {
-    return rawMeetings.map((m) => mapMeetingToCard(m, userMap));
-  }, [rawMeetings, userMap]);
+    const meetingActivities = buildMeetingActivities(rawMeetings, rawMoms, []);
+    const momsByMeeting = new Map();
+    for (const activity of meetingActivities) {
+      if (activity.meeting) momsByMeeting.set(activity.meeting, activity.moms);
+    }
+    return rawMeetings.map((m) => mapMeetingToCard(m, userMap, momsByMeeting.get(m) || [], productNames));
+  }, [rawMeetings, rawMoms, userMap, productNames]);
 
   // Filtered Calls list
   const filteredCallCards = useMemo(() => {
@@ -393,21 +460,35 @@ export default function DssrTab() {
     );
   };
 
+  // Date-filtered lists for Dashboard overview
+  const dateFilteredCalls = useMemo(
+    () => allCallCards.filter((card) => matchesDateFilter(card.rawDate, dateFilter)),
+    [allCallCards, dateFilter]
+  );
+  const dateFilteredTasks = useMemo(
+    () => allTaskCards.filter((card) => matchesDateFilter(card.rawDate, dateFilter)),
+    [allTaskCards, dateFilter]
+  );
+  const dateFilteredMeetings = useMemo(
+    () => allMeetingCards.filter((card) => matchesDateFilter(card.rawDate, dateFilter)),
+    [allMeetingCards, dateFilter]
+  );
+
   // Total Analytics Metrics
   const stats = useMemo(() => {
-    const totalCalls = allCallCards.length;
-    const totalTasks = allTaskCards.length;
-    const totalMeetings = allMeetingCards.length;
+    const totalCalls = dateFilteredCalls.length;
+    const totalTasks = dateFilteredTasks.length;
+    const totalMeetings = dateFilteredMeetings.length;
     const totalEngagements = totalCalls + totalTasks + totalMeetings;
 
-    const outgoingCalls = allCallCards.filter((c) => c.callType === 'OUTGOING').length;
-    const incomingCalls = allCallCards.filter((c) => c.callType === 'INCOMING').length;
-    const interestedCalls = allCallCards.filter((c) => c.result.includes('INTERESTED')).length;
+    const outgoingCalls = dateFilteredCalls.filter((c) => c.callType === 'OUTGOING').length;
+    const incomingCalls = dateFilteredCalls.filter((c) => c.callType === 'INCOMING').length;
+    const interestedCalls = dateFilteredCalls.filter((c) => c.result.includes('INTERESTED')).length;
 
     const activeRepsCount = new Set([
-      ...allCallCards.map((c) => c.userId),
-      ...allTaskCards.map((t) => t.userId),
-      ...allMeetingCards.map((m) => m.userId)
+      ...dateFilteredCalls.map((c) => c.userId),
+      ...dateFilteredTasks.map((t) => t.userId),
+      ...dateFilteredMeetings.map((m) => m.userId)
     ].filter(Boolean)).size;
 
     return {
@@ -420,22 +501,22 @@ export default function DssrTab() {
       incomingCalls,
       interestedCalls
     };
-  }, [allCallCards, allTaskCards, allMeetingCards]);
+  }, [dateFilteredCalls, dateFilteredTasks, dateFilteredMeetings]);
 
   // Sales Rep Activity Leaderboard
   const repLeaderboard = useMemo(() => {
     const counts = {};
-    allCallCards.forEach((c) => {
+    dateFilteredCalls.forEach((c) => {
       const name = c.repName;
       if (!counts[name]) counts[name] = { calls: 0, tasks: 0, meetings: 0 };
       counts[name].calls += 1;
     });
-    allTaskCards.forEach((t) => {
+    dateFilteredTasks.forEach((t) => {
       const name = t.repName;
       if (!counts[name]) counts[name] = { calls: 0, tasks: 0, meetings: 0 };
       counts[name].tasks += 1;
     });
-    allMeetingCards.forEach((m) => {
+    dateFilteredMeetings.forEach((m) => {
       const name = m.repName;
       if (!counts[name]) counts[name] = { calls: 0, tasks: 0, meetings: 0 };
       counts[name].meetings += 1;
@@ -450,7 +531,7 @@ export default function DssrTab() {
         total: data.calls + data.tasks + data.meetings
       }))
       .sort((a, b) => b.total - a.total);
-  }, [allCallCards, allTaskCards, allMeetingCards]);
+  }, [dateFilteredCalls, dateFilteredTasks, dateFilteredMeetings]);
 
   // Helper to resolve role for any sales rep in DSSR tab
   const getRepRoleTag = (repNameOrIdOrUser) => {
@@ -594,11 +675,11 @@ export default function DssrTab() {
     return list;
   }, [selectedRoleFilter, salesManagerRepsList, outsiderRepsList, salesManagerOptions, roleSearchQuery]);
 
-  const hasActiveFilters = searchQuery !== '' || dateFilter !== 'ALL' || selectedUserFilter !== 'ALL' || selectedRoleFilter !== 'ALL';
+  const hasActiveFilters = searchQuery !== '' || dateFilter !== 'TODAY' || selectedUserFilter !== 'ALL' || selectedRoleFilter !== 'ALL';
 
   const resetFilters = () => {
     setSearchQuery('');
-    setDateFilter('ALL');
+    setDateFilter('TODAY');
     setSelectedUserFilter('ALL');
     setSelectedRoleFilter('ALL');
   };
@@ -968,6 +1049,31 @@ export default function DssrTab() {
       {!isLoading && activeSubTab === 'dashboard' && (
         <div className="space-y-6 animate-fade">
 
+          {/* Dashboard Date Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0b1628]/60 border border-white/5 px-4 py-3 rounded-2xl shadow-lg">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+              <CalendarDays className="h-4 w-4 text-blue-400" />
+              <span>Date Range</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/80 p-1 rounded-xl border border-white/5" role="group" aria-label="Dashboard date filter">
+              {DASHBOARD_DATE_FILTERS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setDateFilter(option.value)}
+                  aria-pressed={dateFilter === option.value}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ${
+                    dateFilter === option.value
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Top Metric KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 
@@ -1063,7 +1169,7 @@ export default function DssrTab() {
 
               <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
                 {repLeaderboard.length === 0 ? (
-                  <div className="py-8 text-center text-slate-500 text-xs">No representative activity recorded yet.</div>
+                  <div className="py-8 text-center text-slate-500 text-xs">No representative activity recorded for this period.</div>
                 ) : (
                   repLeaderboard.map((rep, idx) => (
                     <div
@@ -1108,27 +1214,31 @@ export default function DssrTab() {
               </div>
 
               <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                {allCallCards.slice(0, 5).map((item) => (
-                  <div
-                    key={item.id}
-                    onClick={() => setSelectedItemDetail(item)}
-                    className="p-3.5 bg-slate-900/60 rounded-xl border border-white/5 flex items-start justify-between hover:border-indigo-500/25 transition cursor-pointer"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="p-2 bg-slate-800 rounded-lg text-emerald-400 shrink-0 mt-0.5">
-                        {item.callType === 'INCOMING' ? <PhoneIncoming className="h-4 w-4" /> : <PhoneOutgoing className="h-4 w-4" />}
+                {dateFilteredCalls.length === 0 ? (
+                  <div className="py-8 text-center text-slate-500 text-xs">No call activity recorded for this period.</div>
+                ) : (
+                  dateFilteredCalls.slice(0, 5).map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => setSelectedItemDetail(item)}
+                      className="p-3.5 bg-slate-900/60 rounded-xl border border-white/5 flex items-start justify-between hover:border-indigo-500/25 transition cursor-pointer"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 bg-slate-800 rounded-lg text-emerald-400 shrink-0 mt-0.5">
+                          {item.callType === 'INCOMING' ? <PhoneIncoming className="h-4 w-4" /> : <PhoneOutgoing className="h-4 w-4" />}
+                        </div>
+                        <div>
+                          <h4 className="font-bold text-slate-200 text-xs">{item.subject}</h4>
+                          <p className="text-[11px] text-slate-400 mt-0.5">{item.accountName}</p>
+                          <p className="text-[10px] text-slate-500 mt-1 font-mono">{item.repName} • {item.formattedDate}</p>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="font-bold text-slate-200 text-xs">{item.subject}</h4>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{item.accountName}</p>
-                        <p className="text-[10px] text-slate-500 mt-1 font-mono">{item.repName} • {item.formattedDate}</p>
-                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        {item.result}
+                      </span>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      {item.result}
-                    </span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -1630,9 +1740,15 @@ export default function DssrTab() {
 
               <div>
                 <span className="text-slate-400 font-semibold mb-1.5 block">Detailed Notes / Minutes of Meeting (MOM):</span>
-                <p className="p-4 bg-slate-900/80 rounded-xl border border-white/5 text-slate-200 leading-relaxed font-sans text-xs whitespace-pre-wrap">
-                  {selectedItemDetail.description || selectedItemDetail.momText}
-                </p>
+                {selectedItemDetail.momEntries?.length > 0 ? (
+                  <div className="bg-slate-900/80 rounded-xl border border-white/5 overflow-hidden [&>div:first-child]:border-t-0">
+                    <SavedMomDetails entries={selectedItemDetail.momEntries} productNames={productNames} />
+                  </div>
+                ) : (
+                  <p className="p-4 bg-slate-900/80 rounded-xl border border-white/5 text-slate-200 leading-relaxed font-sans text-xs whitespace-pre-wrap">
+                    {selectedItemDetail.description || selectedItemDetail.momText}
+                  </p>
+                )}
               </div>
             </div>
 
